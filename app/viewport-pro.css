@@ -54,6 +54,29 @@
   border: 1px solid rgba(56, 189, 248, 0.35);
 }
 
+.caliper-badge {
+  position: absolute;
+  transform: translate(-50%, -140%);
+  z-index: 22;
+  pointer-events: none;
+  padding: 5px 11px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  background: rgba(11, 17, 23, 0.92);
+  color: #7dd3fc;
+  border: 1px solid rgba(56, 189, 248, 0.55);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+  white-space: nowrap;
+}
+
+.studio[data-theme='light'] .caliper-badge {
+  background: rgba(255, 255, 255, 0.94);
+  color: #0f766e;
+  border-color: rgba(15, 118, 110, 0.45);
+}
+
 .callout-overlay {
   position: absolute;
   inset: 0;
