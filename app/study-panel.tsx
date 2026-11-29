@@ -5,6 +5,7 @@ import {
   ChevronLeft,
   ChevronRight,
   Clock,
+  Download,
   Flame,
   GraduationCap,
   Play,
@@ -12,6 +13,7 @@ import {
   Sparkles,
   Stethoscope,
   Target,
+  Timer,
   Trophy,
   X,
   XCircle,
@@ -38,6 +40,7 @@ import {LESSONS, resolveLessonStep, type LessonModule} from './lessons';
 import {
   computeStudyStats,
   createCard,
+  exportCardsToCsv,
   getAllCards,
   getQuizHistory,
   getStudyStreak,
@@ -120,7 +123,7 @@ export default function StudyPanel({
   const [cardStyle, setCardStyle] = useState<'visual-3d' | 'clinical-recall'>('visual-3d');
   const [flipped, setFlipped] = useState(false);
 
-  const [quizType, setQuizType] = useState<'pin-drop' | 'visual-id'>('pin-drop');
+  const [quizType, setQuizType] = useState<'pin-drop' | 'visual-id' | 'bell-ringer'>('pin-drop');
   const [quizSystem, setQuizSystem] = useState<SystemId | 'all'>('nervous');
   const [questions, setQuestions] = useState<QuizQuestion[]>([]);
   const [qIdx, setQIdx] = useState(0);
@@ -130,6 +133,7 @@ export default function StudyPanel({
   const [quizDone, setQuizDone] = useState(false);
   const [startedAt, setStartedAt] = useState<number>(0);
   const [elapsedSec, setElapsedSec] = useState(0);
+  const [stationSecLeft, setStationSecLeft] = useState(30);
   const [history, setHistory] = useState<QuizAttempt[]>([]);
 
   useEffect(() => {
@@ -154,6 +158,23 @@ export default function StudyPanel({
     }, 1000);
     return () => window.clearInterval(id);
   }, [mode, questions.length, quizDone, startedAt]);
+
+  useEffect(() => {
+    if (mode !== 'quiz' || quizType !== 'bell-ringer' || questions.length === 0 || quizDone || feedback !== null) {
+      return;
+    }
+    const id = window.setInterval(() => {
+      setStationSecLeft(prev => {
+        if (prev <= 1) {
+          const currentQ = questions[qIdx];
+          if (currentQ) advanceQuiz(false, currentQ);
+          return 30;
+        }
+        return prev - 1;
+      });
+    }, 1000);
+    return () => window.clearInterval(id);
+  }, [mode, quizType, questions, qIdx, quizDone, feedback]);
 
   useEffect(() => {
     if (mode !== 'lessons') return;
@@ -231,6 +252,18 @@ export default function StudyPanel({
     setCards(await getAllCards());
   };
 
+  const handleExportAnkiCsv = () => {
+    if (cards.length === 0) return;
+    const csv = exportCardsToCsv(cards);
+    const blob = new Blob([csv], {type: 'text/csv;charset=utf-8;'});
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `human-atlas-anki-${new Date().toISOString().slice(0, 10)}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
   const handleAddSelectedCard = async () => {
     if (!selectedConcept || !selectedSystem) return;
     const card = createCard(
@@ -284,10 +317,11 @@ export default function StudyPanel({
     setQuizDone(false);
     setStartedAt(Date.now());
     setElapsedSec(0);
+    setStationSecLeft(30);
 
     if (qs[0]) {
       const first = qs[0];
-      if (quizType === 'visual-id') {
+      if (quizType === 'visual-id' || quizType === 'bell-ringer') {
         onFocus({
           selected: first.concept.elements,
           visible: [first.system],
@@ -343,8 +377,9 @@ export default function StudyPanel({
       }
       setQIdx(nextIdx);
       setFeedback(null);
+      setStationSecLeft(30);
       const nextQ = questions[nextIdx];
-      if (quizType === 'visual-id') {
+      if (quizType === 'visual-id' || quizType === 'bell-ringer') {
         onFocus({
           selected: nextQ.concept.elements,
           visible: [nextQ.system],
@@ -427,7 +462,7 @@ export default function StudyPanel({
                 ? 'Spaced-Repetition Studio'
                 : mode === 'clinical'
                   ? 'Pathways & Lesion Simulator'
-                  : '3D Practical Exam'}
+                  : '3D Practical & OSCE Exam'}
           </strong>
         </div>
         <Button variant="ghost" className="icon-button" onClick={onClose} aria-label="Close study panel">
@@ -618,7 +653,10 @@ export default function StudyPanel({
                 ))}
               </select>
               <Button size="sm" variant="outline" onClick={() => handleSeedDeck(deckSystem)}>
-                <Sparkles size={14} /> +12 Cards
+                <Sparkles size={14} /> +12
+              </Button>
+              <Button size="sm" variant="outline" disabled={cards.length === 0} onClick={handleExportAnkiCsv} title="Export deck to Anki CSV">
+                <Download size={14} /> Anki
               </Button>
             </div>
 
@@ -770,12 +808,15 @@ export default function StudyPanel({
 
                 <div className="study-surface-strong" style={{padding: 14, borderRadius: 12, display: 'flex', flexDirection: 'column', gap: 10}}>
                   <div style={{fontSize: 12.5, fontWeight: 600}}>Exam Mode</div>
-                  <div style={{display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6}}>
+                  <div style={{display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 6}}>
                     <Button size="sm" variant={quizType === 'pin-drop' ? 'default' : 'outline'} onClick={() => setQuizType('pin-drop')}>
-                      3D Pin-Drop
+                      Pin-Drop
                     </Button>
                     <Button size="sm" variant={quizType === 'visual-id' ? 'default' : 'outline'} onClick={() => setQuizType('visual-id')}>
                       Visual ID
+                    </Button>
+                    <Button size="sm" variant={quizType === 'bell-ringer' ? 'default' : 'outline'} onClick={() => setQuizType('bell-ringer')}>
+                      OSCE 30s
                     </Button>
                   </div>
 
@@ -795,7 +836,7 @@ export default function StudyPanel({
                   </select>
 
                   <Button onClick={startQuiz}>
-                    <Play size={15} /> Start 8-Question Practical Exam
+                    <Play size={15} /> Start 8-Station {quizType === 'bell-ringer' ? 'OSCE Bell-Ringer' : 'Practical Exam'}
                   </Button>
                 </div>
 
@@ -829,10 +870,10 @@ export default function StudyPanel({
                 <div className="study-surface-strong" style={{padding: 14, borderRadius: 14, display: 'flex', flexDirection: 'column', gap: 12}}>
                   <div style={{display: 'flex', justifyContent: 'space-between', alignItems: 'center'}}>
                     <Badge variant="secondary">
-                      Q {qIdx + 1} / {questions.length}
+                      {quizType === 'bell-ringer' ? `Station ${qIdx + 1} / ${questions.length}` : `Q ${qIdx + 1} / ${questions.length}`}
                     </Badge>
-                    <span style={{fontSize: 12, display: 'inline-flex', alignItems: 'center', gap: 4}}>
-                      <Clock size={13} /> {elapsedSec}s · Score {score}
+                    <span style={{fontSize: 12, display: 'inline-flex', alignItems: 'center', gap: 4, color: quizType === 'bell-ringer' && stationSecLeft <= 8 ? '#ef4444' : undefined, fontWeight: quizType === 'bell-ringer' ? 700 : 500}}>
+                      {quizType === 'bell-ringer' ? <><Timer size={13} /> {stationSecLeft}s left</> : <><Clock size={13} /> {elapsedSec}s</>} · Score {score}
                     </span>
                   </div>
 
@@ -844,7 +885,9 @@ export default function StudyPanel({
                   ) : (
                     <>
                       <div style={{fontSize: 13.5, fontWeight: 600}}>
-                        Which structure is isolated in the 3D viewport?
+                        {quizType === 'bell-ringer'
+                          ? 'OSCE Bell-Ringer: Identify the tagged 3D structure before the buzzer!'
+                          : 'Which structure is isolated in the 3D viewport?'}
                       </div>
                       <div style={{display: 'flex', flexDirection: 'column', gap: 6}}>
                         {currentQuestion.choices.map(ch => (
