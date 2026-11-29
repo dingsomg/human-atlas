@@ -94,8 +94,86 @@ export default function AnatomyScene({atlas,state,onSelect,onProgress,onError}:P
   const width=T.MathUtils.ceilPowerOfTwo(atlas.parts.length),data=new Float32Array(width*4),partTexture=new T.DataTexture(data,width,1,T.RGBAFormat,T.FloatType);partTexture.needsUpdate=true;
   const selectedData=new Uint8Array(width*4),selectionTexture=new T.DataTexture(selectedData,width,1);selectionTexture.needsUpdate=true;
   const materials:T.MeshPhysicalMaterial[]=[],materialSystems:string[]=[],ghostUniforms:{value:number}[]=[],geometries:T.BufferGeometry[]=[],pickers:(T.Mesh|undefined)[]=[],centers=atlas.parts.map(p=>new T.Vector3().fromArray(p.bounds[0]).add(new T.Vector3().fromArray(p.bounds[1])).multiplyScalar(.5));
+  const partIndexById=new Map<string,number>(atlas.parts.map((p,i)=>[p.id,i]));
   const offsets:T.Vector3[]=[],bounds=atlas.parts.map(p=>new T.Box3(new T.Vector3().fromArray(p.bounds[0]),new T.Vector3().fromArray(p.bounds[1])));
   let packingWidth=1,packingHeight=1;
+
+  // Animated 3D Pathway Flow Tubes & Traveling Beads
+  const pathwayGroup=new T.Group();pathwayGroup.renderOrder=15;scene.add(pathwayGroup);
+  const pathwayTubeMat=new T.MeshPhysicalMaterial({color:0x38bdf8,emissive:0x0284c7,emissiveIntensity:.75,roughness:.25,metalness:.1,transparent:true,opacity:.58,depthWrite:false});
+  const pathwayBeadGeo=new T.SphereGeometry(.011,14,14);
+  const pathwayBeadMat=new T.MeshBasicMaterial({color:0xe0f2fe,depthTest:false});
+  const pathwayStationGeo=new T.SphereGeometry(.014,16,16);
+  const pathwayStationMat=new T.MeshBasicMaterial({color:0x38bdf8,transparent:true,opacity:.9,depthTest:false});
+  let lastPathwayKey='';
+  let pathwayCurve:T.CatmullRomCurve3|null=null;
+  let pathwayTubeMesh:T.Mesh|null=null;
+  let pathwayBeads:{mesh:T.Mesh;offset:number}[]=[];
+  let pathwayClock=0;
+
+  // Pulsing 3D Clinical Lesion Beacon
+  const lesionGroup=new T.Group();lesionGroup.visible=false;scene.add(lesionGroup);
+  const lesionCoreGeo=new T.SphereGeometry(.015,20,20);
+  const lesionCoreMat=new T.MeshBasicMaterial({color:0xef4444,transparent:true,opacity:.95,depthTest:false});
+  const lesionCore=new T.Mesh(lesionCoreGeo,lesionCoreMat);lesionCore.renderOrder=22;lesionGroup.add(lesionCore);
+  const lesionHaloGeo=new T.RingGeometry(.018,.026,36);
+  const lesionHaloMat1=new T.MeshBasicMaterial({color:0xf87171,transparent:true,opacity:.75,side:T.DoubleSide,depthTest:false,depthWrite:false});
+  const lesionHalo1=new T.Mesh(lesionHaloGeo,lesionHaloMat1);lesionHalo1.renderOrder=21;lesionGroup.add(lesionHalo1);
+  const lesionHaloMat2=new T.MeshBasicMaterial({color:0xfca5a5,transparent:true,opacity:.45,side:T.DoubleSide,depthTest:false,depthWrite:false});
+  const lesionHalo2=new T.Mesh(lesionHaloGeo,lesionHaloMat2);lesionHalo2.renderOrder=21;lesionGroup.add(lesionHalo2);
+  let lastLesionKey='';
+  let lesionPulse=0;
+
+  const centroidForIds=(ids:string[]):T.Vector3|null=>{
+   const sum=new T.Vector3();let count=0;
+   for(const id of ids){
+    const i=partIndexById.get(id);
+    if(i===undefined)continue;
+    sum.x+=centers[i].x+data[i*4];
+    sum.y+=centers[i].y+data[i*4+1];
+    sum.z+=centers[i].z+data[i*4+2];
+    count++;
+   }
+   return count>0?sum.multiplyScalar(1/count):null;
+  };
+
+  const clearPathway=()=>{
+   if(pathwayTubeMesh){pathwayTubeMesh.geometry.dispose();pathwayTubeMesh=null;}
+   pathwayGroup.clear();
+   pathwayBeads=[];
+   pathwayCurve=null;
+  };
+
+  const rebuildPathway=(stationGroups?:string[][])=>{
+   clearPathway();
+   if(!stationGroups||stationGroups.length<2)return;
+   const pts:T.Vector3[]=[];
+   for(const grp of stationGroups){
+    const c=centroidForIds(grp);
+    if(!c)continue;
+    if(pts.length===0||pts[pts.length-1].distanceToSquared(c)>1e-6)pts.push(c);
+   }
+   if(pts.length<2)return;
+   pathwayCurve=new T.CatmullRomCurve3(pts,false,'catmullrom',.45);
+   const tubeGeo=new T.TubeGeometry(pathwayCurve,Math.max(48,pts.length*24),.0055,10,false);
+   pathwayTubeMesh=new T.Mesh(tubeGeo,pathwayTubeMat);
+   pathwayTubeMesh.renderOrder=15;
+   pathwayGroup.add(pathwayTubeMesh);
+   for(const pt of pts){
+    const node=new T.Mesh(pathwayStationGeo,pathwayStationMat);
+    node.position.copy(pt);
+    node.renderOrder=16;
+    pathwayGroup.add(node);
+   }
+   const beadCount=8;
+   for(let i=0;i<beadCount;i++){
+    const bead=new T.Mesh(pathwayBeadGeo,pathwayBeadMat);
+    bead.renderOrder=17;
+    pathwayGroup.add(bead);
+    pathwayBeads.push({mesh:bead,offset:i/beadCount});
+   }
+  };
+
   const markerPositions=new Float32Array(atlas.parts.length*3),markerGeometry=new T.BufferGeometry();markerGeometry.setAttribute('position',new T.BufferAttribute(markerPositions,3));
   const markerMaterial=new T.PointsMaterial({color:0x38bdf8,size:5,sizeAttenuation:false,transparent:true,opacity:.72,depthTest:false});
   markerMaterial.onBeforeCompile=shader=>{shader.fragmentShader=shader.fragmentShader.replace('#include <clipping_planes_fragment>','#include <clipping_planes_fragment>\nif (distance(gl_PointCoord, vec2(0.5)) > 0.5) discard;');};
@@ -387,6 +465,47 @@ export default function AnatomyScene({atlas,state,onSelect,onProgress,onError}:P
      markerPositions.set(isShown?[c.x+dx,c.y+dy,c.z+dz]:[10000,10000,10000],i*3);const mesh=pickers[i];if(mesh){mesh.position.set(dx,dy,dz);mesh.updateMatrix();mesh.updateMatrixWorld(true);}
     });partTexture.needsUpdate=true;selectionTexture.needsUpdate=true;markerGeometry.attributes.position.needsUpdate=true;lastState=s;lastExtent=amount;dirty=true;
    }
+   const pathwayKey=`${(s.pathwayIds??[]).map(g=>g.join(',')).join('|')}@${amount.toFixed(3)}`;
+   if(pathwayKey!==lastPathwayKey){
+    rebuildPathway(s.pathwayIds);
+    lastPathwayKey=pathwayKey;
+    dirty=true;
+   }
+   if(pathwayCurve&&pathwayBeads.length>0){
+    pathwayClock=(pathwayClock+dt*.24)%1;
+    for(const b of pathwayBeads){
+     const t=(pathwayClock+b.offset)%1;
+     pathwayCurve.getPointAt(t,b.mesh.position);
+     const sc=.85+Math.sin(t*Math.PI)*.45;
+     b.mesh.scale.setScalar(sc);
+    }
+    dirty=true;
+   }
+   const lesionKey=`${(s.lesionBeaconIds??[]).join(',')}@${amount.toFixed(3)}`;
+   if(lesionKey!==lastLesionKey){
+    if(s.lesionBeaconIds&&s.lesionBeaconIds.length>0){
+     const c=centroidForIds(s.lesionBeaconIds);
+     if(c){lesionGroup.position.copy(c);lesionGroup.visible=true;}
+     else{lesionGroup.visible=false;}
+    }else{
+     lesionGroup.visible=false;
+    }
+    lastLesionKey=lesionKey;
+    dirty=true;
+   }
+   if(lesionGroup.visible){
+    lesionPulse=(lesionPulse+dt*1.15)%1;
+    lesionHalo1.quaternion.copy(camera.quaternion);
+    lesionHalo2.quaternion.copy(camera.quaternion);
+    lesionCore.scale.setScalar(.92+Math.sin(lesionPulse*Math.PI*2)*.18);
+    const p1=lesionPulse;
+    lesionHalo1.scale.setScalar(1+p1*2.6);
+    lesionHaloMat1.opacity=(1-p1)*.78;
+    const p2=(lesionPulse+.5)%1;
+    lesionHalo2.scale.setScalar(1+p2*2.6);
+    lesionHaloMat2.opacity=(1-p2)*.78;
+    dirty=true;
+   }
    if(s.view!==lastView||s.reset!==lastReset){fit(s.view,amount,lastReset<0);lastView=s.view;lastReset=s.reset;}
    if(moving&&!s.isolate)fit(amount>.5?'front':s.view,Math.max(0,(amount-.3)/.7),true);
    const isolateKey=s.isolate?s.selected.join(',')+':'+s.reset+':'+s.inspectorOpen+':'+camera.aspect:'';
@@ -410,36 +529,21 @@ export default function AnatomyScene({atlas,state,onSelect,onProgress,onError}:P
     }
     dirty=true;
    }
-   const showMarkers=amount>=.5&&!s.isolate&&ready;markers.visible=showMarkers;
-   const showFloor=amount<.08&&!s.isolate;ground.visible=showFloor;platform.visible=showFloor;ring.visible=showFloor;innerRing.visible=showFloor;
-   if(s.rotate&&amount<.4){controls.autoRotate=true;controls.autoRotateSpeed=1.4;dirty=true;}else controls.autoRotate=false;
-   if(controls.update())dirty=true;
-   if(dirty){
+   if((s.snapshotSeq??0)!==lastSnapshotSeq){
+    lastSnapshotSeq=s.snapshotSeq??0;
     renderer.render(scene,camera);
-    renderCaliperBadge(s);
-    renderCallouts(s);
-    if((s.snapshotSeq??0)!==lastSnapshotSeq){
-     lastSnapshotSeq=s.snapshotSeq??0;
-     try{
-      const url=renderer.domElement.toDataURL('image/png');
-      const a=document.createElement('a');
-      a.href=url;
-      a.download=`human-atlas-${new Date().toISOString().slice(0,19).replace(/[:T]/g,'-')}.png`;
-      a.click();
-     }catch{}
-    }
-    if(showMarkers){
-     targets=[];const w=el.clientWidth,h=el.clientHeight;
-     atlas.parts.forEach((p,i)=>{if(data[i*4+3]<.5)return;const x=markerPositions[i*3],y=markerPositions[i*3+1],z=markerPositions[i*3+2];projected.set(x,y,z).project(camera);const sx=(projected.x+1)*w/2,sy=(1-projected.y)*h/2;
-      const b=bounds[i];let left=sx,right=sx,top=sy,bottom=sy;
-      for(let cx=0;cx<2;cx++)for(let cy=0;cy<2;cy++)for(let cz=0;cz<2;cz++){projected.set((cx?b.max.x:b.min.x)+data[i*4],(cy?b.max.y:b.min.y)+data[i*4+1],(cz?b.max.z:b.min.z)+data[i*4+2]).project(camera);const px=(projected.x+1)*w/2,py=(1-projected.y)*h/2;left=Math.min(left,px);right=Math.max(right,px);top=Math.min(top,py);bottom=Math.max(bottom,py);}
-      targets.push({index:i,x:sx,y:sy,left,right,top,bottom});
-     });
-    }else targets=[];
-    dirty=false;
+    try{
+     const link=document.createElement('a');
+     link.download=`human-atlas-${Date.now()}.png`;
+     link.href=renderer.domElement.toDataURL('image/png');
+     link.click();
+    }catch{}
    }
+   controls.enableRotate=amount<.8;controls.mouseButtons.LEFT=amount<.8?T.MOUSE.ROTATE:T.MOUSE.PAN;controls.touches.ONE=amount<.8?T.TOUCH.ROTATE:T.TOUCH.PAN;ground.visible=platform.visible=ring.visible=innerRing.visible=amount<.5&&!s.isolate;markers.visible=amount>.75;controls.autoRotate=s.rotate&&!s.isolate&&amount<.4;controls.autoRotateSpeed=.65;controls.update();if(controls.autoRotate)dirty=true;
+   if(dirty){renderer.render(scene,camera);renderCallouts(s);renderCaliperBadge(s);targets=[];if(amount>.45){const hasSolid=atlas.parts.some((p,i)=>p.system!=='integumentary'&&data[i*4+3]>.5);atlas.parts.forEach((p,i)=>{if(data[i*4+3]<.5||(hasSolid&&p.system==='integumentary'))return;let left=Infinity,right=-Infinity,top=Infinity,bottom=-Infinity;for(let corner=0;corner<8;corner++){projected.set(p.bounds[(corner&1)?1:0][0]+data[i*4],p.bounds[(corner&2)?1:0][1]+data[i*4+1],p.bounds[(corner&4)?1:0][2]+data[i*4+2]).project(camera);const x=(projected.x+1)*el.clientWidth/2,y=(1-projected.y)*el.clientHeight/2;left=Math.min(left,x);right=Math.max(right,x);top=Math.min(top,y);bottom=Math.max(bottom,y);}projected.copy(centers[i]).add(new T.Vector3(data[i*4],data[i*4+1],data[i*4+2])).project(camera);if(projected.z<-1||projected.z>1)return;targets.push({index:i,x:(projected.x+1)*el.clientWidth/2,y:(1-projected.y)*el.clientHeight/2,left,right,top,bottom});});}dirty=false;}
   };animate();
-  return ()=>{disposed=true;abort.abort();cancelAnimationFrame(frame);observer.disconnect();controls.dispose();renderer.domElement.removeEventListener('pointerdown',down);renderer.domElement.removeEventListener('pointermove',move);renderer.domElement.removeEventListener('pointerup',up);renderer.domElement.removeEventListener('pointercancel',cancel);hover.remove();caliperBadge.remove();calloutOverlay.remove();geometries.forEach(g=>g.dispose());materials.forEach(m=>m.dispose());partTexture.dispose();selectionTexture.dispose();markerGeometry.dispose();markerMaterial.dispose();pinGeo.dispose();pinMat.dispose();caliperLineGeo.dispose();caliperLineMat.dispose();env.dispose();renderer.dispose();renderer.domElement.remove();};
+  const contextLost=(e:Event)=>{e.preventDefault();onError('The 3D session was paused by your device. Reload to continue.');};renderer.domElement.addEventListener('webglcontextlost',contextLost);
+  return()=>{disposed=true;abort.abort();cancelAnimationFrame(frame);observer.disconnect();controls.dispose();clearPathway();pathwayTubeMat.dispose();pathwayBeadGeo.dispose();pathwayBeadMat.dispose();pathwayStationGeo.dispose();pathwayStationMat.dispose();lesionCoreGeo.dispose();lesionCoreMat.dispose();lesionHaloGeo.dispose();lesionHaloMat1.dispose();lesionHaloMat2.dispose();geometries.forEach(g=>g.dispose());materials.forEach(m=>m.dispose());scene.traverse(o=>{if(o instanceof T.Mesh&&!geometries.includes(o.geometry)){o.geometry.dispose();const ms=Array.isArray(o.material)?o.material:[o.material];ms.forEach(m=>m.dispose());}});pinGeo.dispose();pinMat.dispose();caliperLineGeo.dispose();caliperLineMat.dispose();env.dispose();partTexture.dispose();selectionTexture.dispose();markerGeometry.dispose();markerMaterial.dispose();hover.remove();caliperBadge.remove();calloutOverlay.remove();renderer.dispose();renderer.domElement.remove();};
  },[atlas]);
  return <div className="scene" ref={host}/>;
 }

@@ -63,6 +63,8 @@ export interface StudyFocusRequest {
   isolate: boolean;
   ghost?: boolean;
   view?: View;
+  pathwayIds?: string[][];
+  lesionBeaconIds?: string[];
 }
 
 interface QuizQuestion {
@@ -189,6 +191,8 @@ export default function StudyPanel({
       isolate: step.isolate,
       ghost: !step.isolate,
       view: step.view,
+      pathwayIds: [],
+      lesionBeaconIds: [],
     });
   }, [mode, activeLesson, stepIdx, atlas]);
 
@@ -197,12 +201,17 @@ export default function StudyPanel({
     const step = activePathway.steps[pathwayStepIdx];
     if (!step) return;
     const ids = resolveClinicalTarget(atlas, step.targetQuery);
+    const allStationIds = activePathway.steps
+      .map(st => resolveClinicalTarget(atlas, st.targetQuery))
+      .filter(arr => arr.length > 0);
     onFocus({
       selected: ids,
       visible: step.systems,
       isolate: false,
       ghost: true,
       view: step.view,
+      pathwayIds: allStationIds,
+      lesionBeaconIds: [],
     });
   }, [mode, clinicalTab, activePathway, pathwayStepIdx, atlas]);
 
@@ -215,6 +224,8 @@ export default function StudyPanel({
       isolate: false,
       ghost: true,
       view: c.view,
+      pathwayIds: [],
+      lesionBeaconIds: ids,
     });
   };
 
@@ -239,6 +250,8 @@ export default function StudyPanel({
         isolate: true,
         ghost: false,
         view: 'three-quarter',
+        pathwayIds: [],
+        lesionBeaconIds: [],
       });
     }
   }, [mode, currentCard?.id, cardStyle]);
@@ -287,6 +300,8 @@ export default function StudyPanel({
         isolate: true,
         ghost: false,
         view: 'three-quarter',
+        pathwayIds: [],
+        lesionBeaconIds: [],
       });
     }
   };
@@ -330,6 +345,8 @@ export default function StudyPanel({
           isolate: true,
           ghost: false,
           view: 'three-quarter',
+          pathwayIds: [],
+          lesionBeaconIds: [],
         });
       } else {
         onFocus({
@@ -338,6 +355,8 @@ export default function StudyPanel({
           isolate: false,
           ghost: false,
           view: 'front',
+          pathwayIds: [],
+          lesionBeaconIds: [],
         });
       }
     }
@@ -356,6 +375,8 @@ export default function StudyPanel({
         visible: [currentQ.system],
         isolate: true,
         ghost: false,
+        pathwayIds: [],
+        lesionBeaconIds: [],
       });
     }
 
@@ -388,6 +409,8 @@ export default function StudyPanel({
           isolate: true,
           ghost: false,
           view: 'three-quarter',
+          pathwayIds: [],
+          lesionBeaconIds: [],
         });
       } else {
         onFocus({
@@ -395,6 +418,8 @@ export default function StudyPanel({
           visible: [nextQ.system],
           isolate: false,
           ghost: false,
+          pathwayIds: [],
+          lesionBeaconIds: [],
         });
       }
     }, 950);
@@ -483,7 +508,14 @@ export default function StudyPanel({
         {mode === 'clinical' && (
           <>
             <div style={{display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6}}>
-              <Button size="sm" variant={clinicalTab === 'lesions' ? 'default' : 'outline'} onClick={() => setClinicalTab('lesions')}>
+              <Button
+                size="sm"
+                variant={clinicalTab === 'lesions' ? 'default' : 'outline'}
+                onClick={() => {
+                  setClinicalTab('lesions');
+                  if (activeLesion) focusLesion(activeLesion);
+                }}
+              >
                 Lesion Simulator
               </Button>
               <Button size="sm" variant={clinicalTab === 'pathways' ? 'default' : 'outline'} onClick={() => setClinicalTab('pathways')}>
@@ -509,7 +541,7 @@ export default function StudyPanel({
 
                 {activeLesion && (
                   <div className="study-surface-strong" style={{padding: 13, borderRadius: 12, display: 'flex', flexDirection: 'column', gap: 8}}>
-                    <Badge variant="secondary" style={{alignSelf: 'flex-start'}}>3D Localized</Badge>
+                    <Badge variant="secondary" style={{alignSelf: 'flex-start'}}>3D Lesion Beacon Active</Badge>
                     <p style={{fontSize: 12.5, lineHeight: 1.48}}>{activeLesion.presentation}</p>
                     <div style={{padding: 10, borderRadius: 10, background: 'rgba(56,189,248,0.12)', borderLeft: '3px solid #38bdf8'}}>
                       <div style={{fontSize: 11, fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.06em', color: '#38bdf8', marginBottom: 3}}>
@@ -541,7 +573,7 @@ export default function StudyPanel({
                 {currentPathStep && (
                   <div className="study-surface-strong" style={{padding: 14, borderRadius: 12, display: 'flex', flexDirection: 'column', gap: 10}}>
                     <Badge variant="secondary" style={{alignSelf: 'flex-start'}}>
-                      Station {pathwayStepIdx + 1} / {activePathway.steps.length}
+                      Station {pathwayStepIdx + 1} / {activePathway.steps.length} · 3D Flow Active
                     </Badge>
                     <h4 style={{fontSize: 15, fontWeight: 700}}>{currentPathStep.title}</h4>
                     <p style={{fontSize: 13, lineHeight: 1.52}}>{currentPathStep.note}</p>
@@ -804,6 +836,8 @@ export default function StudyPanel({
                                 visible: [m.system],
                                 isolate: true,
                                 ghost: false,
+                                pathwayIds: [],
+                                lesionBeaconIds: [],
                               })
                             }
                           >

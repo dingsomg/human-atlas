@@ -15,7 +15,7 @@ import {createCard,deleteSceneBookmark,getSavedScenes,getStructureNote,saveCard,
 import {DEFAULT_CLIPPING,DEFAULT_VISIBLE,SYSTEMS,EXPLANATIONS,explanation,type Atlas,type ClippingState,type Concept,type SceneState,type StudioTheme,type SystemId,type View} from './anatomy';
 import './viewport-pro.css';
 
-const initial:SceneState={explode:0,visible:DEFAULT_VISIBLE,selected:[],hiddenIds:[],isolate:false,ghost:false,showLabels:false,measureMode:false,snapshotSeq:0,theme:'dark',clipping:DEFAULT_CLIPPING,view:'three-quarter',rotate:false,reset:0};
+const initial:SceneState={explode:0,visible:DEFAULT_VISIBLE,selected:[],hiddenIds:[],isolate:false,ghost:false,showLabels:false,measureMode:false,snapshotSeq:0,theme:'dark',clipping:DEFAULT_CLIPPING,pathwayIds:[],lesionBeaconIds:[],view:'three-quarter',rotate:false,reset:0};
 
 function speakTerm(text:string){
  if(typeof window==='undefined'||!('speechSynthesis' in window))return;
@@ -137,6 +137,8 @@ export default function Home(){
    isolate:sc.isolate,
    ghost:sc.ghost,
    clipping:sc.clipping,
+   pathwayIds:[],
+   lesionBeaconIds:[],
    view:sc.view,
    explode:0,
    rotate:false,
@@ -150,10 +152,14 @@ export default function Home(){
   setSavedScenes(await getSavedScenes());
  };
 
+ const clearClinicalOverlays=()=>{
+  setState(s=>(s.pathwayIds?.length||s.lesionBeaconIds?.length)?{...s,pathwayIds:[],lesionBeaconIds:[]}:s);
+ };
+
  const toggle=(id:SystemId)=>{setDetails(false);setState(s=>({...s,selected:[],isolate:false,visible:s.visible.includes(id)?s.visible.filter(x=>x!==id):[...s.visible,id]}));};
- const reset=()=>{setHideHistory([]);setState(s=>({...initial,theme:s.theme??'dark',visible:DEFAULT_VISIBLE,clipping:DEFAULT_CLIPPING,reset:s.reset+1}));setChosen(null);setDetails(false);setPanel(null);};
- const openPanel=(next:'layers'|'search'|'clipping'|'scenes'|'tools')=>{setDetails(false);setStudyMode(null);setPanel(p=>p===next?null:next);};
- const toggleStudy=()=>{setDetails(false);setPanel(null);setStudyMode(m=>m?null:'lessons');};
+ const reset=()=>{setHideHistory([]);setState(s=>({...initial,theme:s.theme??'dark',visible:DEFAULT_VISIBLE,clipping:DEFAULT_CLIPPING,pathwayIds:[],lesionBeaconIds:[],reset:s.reset+1}));setChosen(null);setDetails(false);setPanel(null);};
+ const openPanel=(next:'layers'|'search'|'clipping'|'scenes'|'tools')=>{setDetails(false);setStudyMode(null);clearClinicalOverlays();setPanel(p=>p===next?null:next);};
+ const toggleStudy=()=>{setDetails(false);setPanel(null);setStudyMode(m=>{if(m){clearClinicalOverlays();return null;}return 'lessons';});};
  const toggleTheme=()=>{setState(s=>({...s,theme:(s.theme??'dark')==='dark'?'light':'dark' as StudioTheme}));};
  const takeSnapshot=()=>{setState(s=>({...s,snapshotSeq:(s.snapshotSeq??0)+1}));};
 
@@ -164,11 +170,23 @@ export default function Home(){
    visible:req.visible,
    isolate:req.isolate,
    ghost:req.ghost??false,
+   pathwayIds:req.pathwayIds??[],
+   lesionBeaconIds:req.lesionBeaconIds??[],
    explode:0,
    rotate:false,
    view:req.view??s.view,
    reset:req.view?s.reset+1:s.reset,
   }));
+ };
+
+ const handleStudyModeChange=(next:StudyMode)=>{
+  if(next!=='clinical')clearClinicalOverlays();
+  setStudyMode(next);
+ };
+
+ const closeStudyPanel=()=>{
+  clearClinicalOverlays();
+  setStudyMode(null);
  };
 
  const updateClip=(axis:keyof ClippingState,value:number|null)=>{
@@ -189,7 +207,7 @@ export default function Home(){
    else if(e.key==='h'||e.key==='H'){hideSelected();}
    else if(e.key==='z'||e.key==='Z'){undoHide();}
    else if(e.key==='i'||e.key==='I'){setState(s=>s.selected.length>0?{...s,isolate:!s.isolate,explode:0}:s);}
-   else if(e.key==='Escape'){setPanel(null);setStudyMode(null);setShortcutsOpen(false);setState(s=>({...s,measureMode:false}));}
+   else if(e.key==='Escape'){setPanel(null);setStudyMode(null);setShortcutsOpen(false);setState(s=>({...s,measureMode:false,pathwayIds:[],lesionBeaconIds:[]}));}
   };
   window.addEventListener('keydown',key);
   return()=>window.removeEventListener('keydown',key);
@@ -200,6 +218,8 @@ export default function Home(){
  const toolsActive=clipActive||Boolean(state.measureMode)||Boolean(state.showLabels);
  const theme=state.theme??'dark';
  const hiddenCount=(state.hiddenIds??[]).length;
+ const hasPathway=(state.pathwayIds?.length??0)>=2;
+ const hasLesionBeacon=(state.lesionBeaconIds?.length??0)>0;
 
  return <main className="studio" data-theme={theme}>
   {atlas&&<AnatomyScene atlas={atlas} state={{...state,inspectorOpen:(details&&selectedParts.length>0)||studyMode!==null}} onSelect={choosePart} onProgress={n=>{setProgress(n);if(n===100)setError('');}} onError={setError}/>}
@@ -273,9 +293,9 @@ export default function Home(){
     <Button variant="outline" size="sm" onClick={()=>setState(s=>({...s,clipping:DEFAULT_CLIPPING}))}>Reset Planes</Button>
    </div>
   </section>}
-  {atlas&&studyMode&&<StudyPanel atlas={atlas} mode={studyMode} onChangeMode={setStudyMode} selectedConcept={chosen} selectedSystem={selected?.system??null} lastClickedPartId={lastClickedPartId} clickSeq={clickSeq} onFocus={handleStudyFocus} onClose={()=>setStudyMode(null)}/>}
+  {atlas&&studyMode&&<StudyPanel atlas={atlas} mode={studyMode} onChangeMode={handleStudyModeChange} selectedConcept={chosen} selectedSystem={selected?.system??null} lastClickedPartId={lastClickedPartId} clickSeq={clickSeq} onFocus={handleStudyFocus} onClose={closeStudyPanel}/>}
   <nav className="view-controls glass" aria-label="Camera controls">{(['three-quarter','front','side','back','top','bottom'] as View[]).map((v,i)=><Button variant="ghost" key={v} className={state.view===v?'active':''} aria-pressed={state.view===v} disabled={state.explode>.8&&v!=='front'} onClick={()=>setState(s=>({...s,view:v,reset:s.reset+1,rotate:false}))} title={`${v} view`} aria-label={`${v} view`}><span>{['¾','A','L','P','S','I'][i]}</span></Button>)}<i/><Button variant="ghost" aria-label="Toggle X-ray ghost mode" title="Ghost mode (G)" className={state.ghost?'active':''} onClick={()=>setState(s=>({...s,ghost:!s.ghost}))}><Eye size={17}/></Button><Button variant="ghost" disabled={state.explode>=.4} aria-label={state.rotate?'Pause rotation':'Rotate body'} title="Auto rotate" className={state.rotate?'active':''} onClick={()=>setState(s=>({...s,rotate:!s.rotate}))}>{state.rotate?<Pause size={17}/>:<RotateCw size={18}/>}</Button><Button variant="ghost" aria-label="Reset view and layers" title="Reset (R)" onClick={reset}><RotateCcw size={17}/></Button></nav>
-  <div className="scene-caption"><span className="caption-line"/><span>{state.measureMode?'3D CALIPER · CLICK TWO POINTS':state.isolate?(chosen?.name??'SELECTED STRUCTURE'):state.explode>.95?'ANATOMICAL INVENTORY':state.explode>.05?'SEPARATED STRUCTURES':'ADULT HUMAN · MALE'}</span><span className="caption-line"/></div>
+  <div className="scene-caption"><span className="caption-line"/><span>{state.measureMode?'3D CALIPER · CLICK TWO POINTS':hasLesionBeacon?'3D CLINICAL LESION BEACON':hasPathway?'3D ANIMATED PATHWAY FLOW':state.isolate?(chosen?.name??'SELECTED STRUCTURE'):state.explode>.95?'ANATOMICAL INVENTORY':state.explode>.05?'SEPARATED STRUCTURES':'ADULT HUMAN · MALE'}</span><span className="caption-line"/></div>
   <div className="bottom-dock glass"><Button variant="ghost" className="mobile-only dock-layers" onClick={()=>openPanel('layers')} aria-label="Open system layers"><Layers3 size={20}/><span>Systems</span></Button><div className="explode-control"><div className="explode-label"><label id="explode-label">Explode anatomy</label><output>{Math.round(state.explode*100)}<span>%</span></output></div><Slider aria-labelledby="explode-label" min={0} max={100} step={1} value={[state.explode*100]} onValueChange={v=>setState(s=>({...s,explode:(Array.isArray(v)?v[0]:v)/100,view:(Array.isArray(v)?v[0]:v)>80?'front':s.view,rotate:false}))}/><div className="slider-endpoints"><span>Assembled</span><span>Every piece</span></div></div><Button variant="ghost" className="dock-reset" onClick={reset} aria-label="Assemble and reset"><RotateCcw size={18}/><span>Reset</span></Button></div>
   <footer className="studio-footer"><span>M Caliper <b>·</b> H Dissect <b>·</b> G Ghost <b>·</b> ? Shortcuts</span><Button variant="ghost" onClick={()=>{setDetails(false);setPanel(null);setAbout(true);}}>Source & credits <ArrowUpRight size={12}/></Button></footer>
   {progress<100&&!error&&<div className="loading glass" role="status"><Activity size={18}/><div><strong>Preparing the anatomy</strong><span>{progress}% · Loading {atlas?.parts.length.toLocaleString()??'2,234'} pieces</span><div className="loading-track"><i style={{width:`${progress}%`}}/></div></div></div>}
@@ -305,8 +325,7 @@ export default function Home(){
     <Button size="sm" variant="outline" style={{marginTop:6}} onClick={handleSaveNote}>{noteSaved?'Saved to IndexedDB':'Save Note'}</Button>
    </div>
    {selectedParts.length>1&&<div className="member-list"><h3>Included structures</h3>{selectedParts.slice(0,50).map(p=><Button variant="ghost" key={p.id} onClick={()=>choosePart(p.id)}><span>{p.name}</span><ChevronRight size={14}/></Button>)}{selectedParts.length>50&&<p>And {selectedParts.length-50} more modeled pieces.</p>}</div>}
-   <a className="source-link" href="https://lifesciencedb.jp/bp3d/" target="_blank" rel="noreferrer">View anatomical source <ArrowUpRight size={14}/></a>
-  </div><div className="detail-actions"><Button className={`primary-action ${state.isolate?'active':''}`} onClick={()=>setState(s=>({...s,isolate:!s.isolate,explode:0}))}><Focus size={18}/>{state.isolate?'Show surrounding anatomy':'Isolate structure'}<ChevronRight size={16}/></Button><Button variant="ghost" className="secondary-action" onClick={()=>{setState(s=>({...s,selected:[],isolate:false}));setDetails(false);}}>Clear selection</Button></div></SheetContent></Sheet>
-  <Sheet open={about} onOpenChange={setAbout}><SheetContent className="about-sheet glass"><div className="eyebrow">SOURCE & SCOPE</div><SheetTitle className="structure-title">A body, revealed.</SheetTitle><SheetDescription>Explore the adult male reference anatomy from BodyParts3D.</SheetDescription><div className="about-copy"><p><strong>Male · BodyParts3D</strong><br/>2,234 individual meshes and 3,432 named concepts from an adult male reference anatomy.</p><p>All study decks, notes, saved scenes, spaced-repetition intervals, and exam scores are stored 100% locally in your browser via IndexedDB with zero external API keys.</p><h3>Source</h3><p>BodyParts3D, © The Database Center for Life Science licensed under CC Attribution 4.0 International.</p><a href="https://dbarchive.biosciencedbc.jp/en/bodyparts3d/lic.html" target="_blank" rel="noreferrer">Dataset license <ArrowUpRight size={14}/></a><a href="https://dbarchive.biosciencedbc.jp/en/bodyparts3d/download.html" target="_blank" rel="noreferrer">Original geometry & metadata <ArrowUpRight size={14}/></a><a href="https://academic.oup.com/nar/article/37/suppl_1/D782/1000752" target="_blank" rel="noreferrer">Read the source publication <ArrowUpRight size={14}/></a></div></SheetContent></Sheet>
+   <a className="source-link" href="https://lifesciencedb.jp/bp3d/" target="_blank" rel="noreferrer">View anatomical source <ArrowUpRight size={14}/></a></div><div className="detail-actions"><Button className={`primary-action ${state.isolate?'active':''}`} onClick={()=>setState(s=>({...s,isolate:!s.isolate,explode:0}))}><Focus size={18}/>{state.isolate?'Show surrounding anatomy':'Isolate structure'}<ChevronRight size={16}/></Button><Button variant="ghost" className="secondary-action" onClick={()=>{setState(s=>({...s,selected:[],isolate:false}));setDetails(false);}}>Clear selection</Button></div></SheetContent></Sheet>
+  <Sheet open={about} onOpenChange={setAbout}><SheetContent className="about-sheet glass"><div className="eyebrow">SOURCE & SCOPE</div><SheetTitle className="structure-title">A body, revealed.</SheetTitle><SheetDescription>Explore the adult male reference anatomy from BodyParts3D.</SheetDescription><div className="about-copy"><p><strong>Male · BodyParts3D</strong><br/>2,234 individual meshes and 3,432 named concepts from an adult male reference anatomy.</p><p>This reference does not contain every human structure or variation. Named concepts can contain multiple pieces; each source mesh is rendered once.</p><p>Colors and system groupings are designed for exploration. The geometry is simplified for the web, and short explanations provide general educational context. This is an anatomical reference, not a diagnostic or surgical tool.</p><h3>Source</h3><p>BodyParts3D, © The Database Center for Life Science licensed under CC Attribution 4.0 International.</p><a href="https://dbarchive.biosciencedbc.jp/en/bodyparts3d/lic.html" target="_blank" rel="noreferrer">Dataset license <ArrowUpRight size={14}/></a><a href="https://dbarchive.biosciencedbc.jp/en/bodyparts3d/download.html" target="_blank" rel="noreferrer">Original geometry & metadata <ArrowUpRight size={14}/></a><a href="https://academic.oup.com/nar/article/37/suppl_1/D782/1000752" target="_blank" rel="noreferrer">Read the source publication <ArrowUpRight size={14}/></a></div></SheetContent></Sheet>
  </main>;
 }
