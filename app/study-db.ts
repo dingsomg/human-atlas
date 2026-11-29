@@ -1,0 +1,263 @@
+import type {SystemId} from './anatomy';
+
+export type ReviewRating = 1 | 2 | 3 | 4;
+
+export interface StudyCard {
+  id: string;
+  conceptId: string;
+  name: string;
+  system: SystemId;
+  elements: string[];
+  due: number;
+  interval: number;
+  ease: number;
+  reps: number;
+  lapses: number;
+  lastReviewed: number | null;
+}
+
+export interface QuizAttempt {
+  id: string;
+  timestamp: number;
+  mode: 'pin-drop' | 'visual-id';
+  system: SystemId | 'all';
+  score: number;
+  total: number;
+  durationSec: number;
+  missedIds: string[];
+}
+
+export interface StudyDay {
+  date: string;
+  reviews: number;
+}
+
+export interface StudyStats {
+  totalCards: number;
+  dueCount: number;
+  masteredCount: number;
+  retentionRate: number;
+  bySystem: Record<string, {total: number; mastered: number; due: number}>;
+}
+
+const DB_NAME = 'human-atlas-study-v1';
+const DB_VERSION = 1;
+
+function openStudyDb(): Promise<IDBDatabase> {
+  return new Promise((resolve, reject) => {
+    if (typeof indexedDB === 'undefined') {
+      reject(new Error('IndexedDB is not available in this browser.'));
+      return;
+    }
+    const req = indexedDB.open(DB_NAME, DB_VERSION);
+    req.onupgradeneeded = () => {
+      const db = req.result;
+      if (!db.objectStoreNames.contains('cards')) {
+        db.createObjectStore('cards', {keyPath: 'id'});
+      }
+      if (!db.objectStoreNames.contains('quizHistory')) {
+        db.createObjectStore('quizHistory', {keyPath: 'id'});
+      }
+      if (!db.objectStoreNames.contains('activity')) {
+        db.createObjectStore('activity', {keyPath: 'date'});
+      }
+    };
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error ?? new Error('Failed to open study database.'));
+  });
+}
+
+function runTx<T>(
+  storeName: string,
+  mode: IDBTransactionMode,
+  executor: (store: IDBObjectStore) => IDBRequest<T>
+): Promise<T> {
+  return openStudyDb().then(
+    db =>
+      new Promise<T>((resolve, reject) => {
+        const tx = db.transaction(storeName, mode);
+        const store = tx.objectStore(storeName);
+        const req = executor(store);
+        req.onsuccess = () => resolve(req.result);
+        req.onerror = () => reject(req.error ?? new Error(`IndexedDB error in ${storeName}`));
+        tx.oncomplete = () => db.close();
+      })
+  );
+}
+
+export function createCard(
+  conceptId: string,
+  name: string,
+  system: SystemId,
+  elements: string[]
+): StudyCard {
+  return {
+    id: `card:${conceptId}`,
+    conceptId,
+    name,
+    system,
+    elements,
+    due: Date.now(),
+    interval: 0,
+    ease: 2.5,
+    reps: 0,
+    lapses: 0,
+    lastReviewed: null,
+  };
+}
+
+export function scheduleCard(card: StudyCard, rating: ReviewRating, now = Date.now()): StudyCard {
+  const dayMs = 24 * 60 * 60 * 1000;
+  let {interval, ease, reps, lapses} = card;
+
+  if (rating === 1) {
+    reps = 0;
+    lapses += 1;
+    interval = 0;
+    ease = Math.max(1.3, ease - 0.2);
+    return {
+      ...card,
+      reps,
+      lapses,
+      interval,
+      ease,
+      lastReviewed: now,
+      due: now + 10 * 60 * 1000,
+    };
+  }
+
+  if (reps === 0) {
+    interval = rating === 2 ? 1 : rating === 3 ? 2 : 4;
+  } else if (reps === 1) {
+    interval = rating === 2 ? 3 : rating === 3 ? 6 : 10;
+  } else {
+    const mult = rating === 2 ? 1.2 : rating === 3 ? ease : ease * 1.3;
+    interval = Math.max(1, Math.round(interval * mult));
+  }
+
+  ease = Math.max(
+    1.3,
+    ease + (0.1 - (4 - rating) * (0.08 + (4 - rating) * 0.02))
+  );
+  reps += 1;
+
+  return {
+    ...card,
+    reps,
+    lapses,
+    interval,
+    ease,
+    lastReviewed: now,
+    due: now + interval * dayMs,
+  };
+}
+
+export async function getAllCards(): Promise<StudyCard[]> {
+  try {
+    return await runTx<StudyCard[]>('cards', 'readonly', store => store.getAll());
+  } catch {
+    return [];
+  }
+}
+
+export async function saveCard(card: StudyCard): Promise<void> {
+  await runTx('cards', 'readwrite', store => store.put(card));
+}
+
+export async function saveCardsBulk(cards: StudyCard[]): Promise<void> {
+  const db = await openStudyDb();
+  await new Promise<void>((resolve, reject) => {
+    const tx = db.transaction('cards', 'readwrite');
+    const store = tx.objectStore('cards');
+    for (const c of cards) store.put(c);
+    tx.oncomplete = () => {
+      db.close();
+      resolve();
+    };
+    tx.onerror = () => {
+      db.close();
+      reject(tx.error ?? new Error('Failed to save cards'));
+    };
+  });
+}
+
+export async function recordStudyActivity(): Promise<void> {
+  const today = new Date().toISOString().slice(0, 10);
+  const existing = await runTx<StudyDay | undefined>('activity', 'readonly', s => s.get(today)).catch(
+    () => undefined
+  );
+  await runTx('activity', 'readwrite', s =>
+    s.put({date: today, reviews: (existing?.reviews ?? 0) + 1})
+  );
+}
+
+export async function getStudyStreak(): Promise<number> {
+  try {
+    const days = await runTx<StudyDay[]>('activity', 'readonly', s => s.getAll());
+    const set = new Set(days.filter(d => d.reviews > 0).map(d => d.date));
+    let streak = 0;
+    const cursor = new Date();
+    for (let i = 0; i < 365; i++) {
+      const iso = cursor.toISOString().slice(0, 10);
+      if (set.has(iso)) {
+        streak += 1;
+        cursor.setDate(cursor.getDate() - 1);
+      } else if (i === 0) {
+        cursor.setDate(cursor.getDate() - 1);
+      } else {
+        break;
+      }
+    }
+    return streak;
+  } catch {
+    return 0;
+  }
+}
+
+export async function saveQuizAttempt(attempt: QuizAttempt): Promise<void> {
+  await runTx('quizHistory', 'readwrite', store => store.put(attempt));
+}
+
+export async function getQuizHistory(): Promise<QuizAttempt[]> {
+  try {
+    const all = await runTx<QuizAttempt[]>('quizHistory', 'readonly', store => store.getAll());
+    return all.sort((a, b) => b.timestamp - a.timestamp);
+  } catch {
+    return [];
+  }
+}
+
+export function computeStudyStats(cards: StudyCard[], now = Date.now()): StudyStats {
+  const bySystem: Record<string, {total: number; mastered: number; due: number}> = {};
+  let dueCount = 0;
+  let masteredCount = 0;
+  let totalReviews = 0;
+  let totalLapses = 0;
+
+  for (const c of cards) {
+    const entry = bySystem[c.system] ?? {total: 0, mastered: 0, due: 0};
+    entry.total += 1;
+    if (c.due <= now) {
+      dueCount += 1;
+      entry.due += 1;
+    }
+    if (c.interval >= 14) {
+      masteredCount += 1;
+      entry.mastered += 1;
+    }
+    bySystem[c.system] = entry;
+    totalReviews += c.reps + c.lapses;
+    totalLapses += c.lapses;
+  }
+
+  const retentionRate =
+    totalReviews > 0 ? Math.round(((totalReviews - totalLapses) / totalReviews) * 100) : 100;
+
+  return {
+    totalCards: cards.length,
+    dueCount,
+    masteredCount,
+    retentionRate,
+    bySystem,
+  };
+}
