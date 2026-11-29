@@ -161,6 +161,14 @@ export function scheduleCard(card: StudyCard, rating: ReviewRating, now = Date.n
   };
 }
 
+export function previewIntervalLabel(card: StudyCard, rating: ReviewRating): string {
+  const next = scheduleCard(card, rating, 0);
+  if (next.interval === 0) return '10m';
+  if (next.interval < 30) return `${next.interval}d`;
+  const months = Math.round((next.interval / 30) * 10) / 10;
+  return `${months}mo`;
+}
+
 export async function getAllCards(): Promise<StudyCard[]> {
   try {
     return await runTx<StudyCard[]>('cards', 'readonly', store => store.getAll());
