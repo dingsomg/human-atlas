@@ -51,6 +51,16 @@ export interface SavedScene {
   view: View;
 }
 
+export interface StudyBackup {
+  version: number;
+  exportedAt: number;
+  cards: StudyCard[];
+  quizHistory: QuizAttempt[];
+  activity: StudyDay[];
+  notes: StructureNote[];
+  scenes: SavedScene[];
+}
+
 export interface StudyStats {
   totalCards: number;
   dueCount: number;
@@ -194,6 +204,47 @@ export function exportCardsToCsv(cards: StudyCard[]): string {
     esc(`human-atlas ${c.system}`),
   ]);
   return [header.join(','), ...rows.map(r => r.join(','))].join('\n');
+}
+
+export async function exportStudyBackupJson(): Promise<string> {
+  const [cards, quizHistory, activity, notes, scenes] = await Promise.all([
+    runTx<StudyCard[]>('cards', 'readonly', s => s.getAll()).catch(() => []),
+    runTx<QuizAttempt[]>('quizHistory', 'readonly', s => s.getAll()).catch(() => []),
+    runTx<StudyDay[]>('activity', 'readonly', s => s.getAll()).catch(() => []),
+    runTx<StructureNote[]>('notes', 'readonly', s => s.getAll()).catch(() => []),
+    runTx<SavedScene[]>('scenes', 'readonly', s => s.getAll()).catch(() => []),
+  ]);
+  const backup: StudyBackup = {
+    version: DB_VERSION,
+    exportedAt: Date.now(),
+    cards,
+    quizHistory,
+    activity,
+    notes,
+    scenes,
+  };
+  return JSON.stringify(backup, null, 2);
+}
+
+export async function importStudyBackupJson(raw: string): Promise<void> {
+  const parsed = JSON.parse(raw) as Partial<StudyBackup>;
+  const db = await openStudyDb();
+  await new Promise<void>((resolve, reject) => {
+    const tx = db.transaction(['cards', 'quizHistory', 'activity', 'notes', 'scenes'], 'readwrite');
+    for (const c of parsed.cards ?? []) tx.objectStore('cards').put(c);
+    for (const q of parsed.quizHistory ?? []) tx.objectStore('quizHistory').put(q);
+    for (const a of parsed.activity ?? []) tx.objectStore('activity').put(a);
+    for (const n of parsed.notes ?? []) tx.objectStore('notes').put(n);
+    for (const s of parsed.scenes ?? []) tx.objectStore('scenes').put(s);
+    tx.oncomplete = () => {
+      db.close();
+      resolve();
+    };
+    tx.onerror = () => {
+      db.close();
+      reject(tx.error ?? new Error('Failed to import study backup'));
+    };
+  });
 }
 
 export async function getAllCards(): Promise<StudyCard[]> {
