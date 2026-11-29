@@ -1,7 +1,7 @@
 import {flushSync} from 'react-dom';
 import {registerAtlasTools} from './agent-tools';
 import {useEffect,useMemo,useRef,useState} from 'react';
-import {Activity,ArrowUpRight,BookOpen,ChevronRight,Eye,Focus,GraduationCap,Info,Layers3,Pause,RotateCcw,RotateCw,Scissors,Search,Target,X} from 'lucide-react';
+import {Activity,ArrowUpRight,BookOpen,ChevronRight,Eye,Focus,GraduationCap,Info,Layers3,Moon,Pause,RotateCcw,RotateCw,Scissors,Search,Sun,Tag,Target,X} from 'lucide-react';
 import {Button} from '@/components/ui/button';
 import {Badge} from '@/components/ui/badge';
 import {Slider} from '@/components/ui/slider';
@@ -10,9 +10,10 @@ import {Sheet,SheetContent,SheetTitle,SheetDescription} from '@/components/ui/sh
 import {Combobox,ComboboxInput,ComboboxContent,ComboboxList,ComboboxItem,ComboboxEmpty} from '@/components/ui/combobox';
 import AnatomyScene from './scene';
 import StudyPanel, {type StudyFocusRequest, type StudyMode} from './study-panel';
-import {DEFAULT_CLIPPING,DEFAULT_VISIBLE,SYSTEMS,EXPLANATIONS,explanation,type Atlas,type ClippingState,type Concept,type SceneState,type SystemId,type View} from './anatomy';
+import {DEFAULT_CLIPPING,DEFAULT_VISIBLE,SYSTEMS,EXPLANATIONS,explanation,type Atlas,type ClippingState,type Concept,type SceneState,type StudioTheme,type SystemId,type View} from './anatomy';
+import './viewport-pro.css';
 
-const initial:SceneState={explode:0,visible:DEFAULT_VISIBLE,selected:[],isolate:false,ghost:false,clipping:DEFAULT_CLIPPING,view:'three-quarter',rotate:false,reset:0};
+const initial:SceneState={explode:0,visible:DEFAULT_VISIBLE,selected:[],isolate:false,ghost:false,showLabels:false,theme:'dark',clipping:DEFAULT_CLIPPING,view:'three-quarter',rotate:false,reset:0};
 
 export default function Home(){
  const detailTitle=useRef<HTMLHeadingElement>(null);
@@ -46,9 +47,10 @@ export default function Home(){
  };
 
  const toggle=(id:SystemId)=>{setDetails(false);setState(s=>({...s,selected:[],isolate:false,visible:s.visible.includes(id)?s.visible.filter(x=>x!==id):[...s.visible,id]}));};
- const reset=()=>{setState(s=>({...initial,visible:DEFAULT_VISIBLE,clipping:DEFAULT_CLIPPING,reset:s.reset+1}));setChosen(null);setDetails(false);setPanel(null);};
+ const reset=()=>{setState(s=>({...initial,theme:s.theme??'dark',visible:DEFAULT_VISIBLE,clipping:DEFAULT_CLIPPING,reset:s.reset+1}));setChosen(null);setDetails(false);setPanel(null);};
  const openPanel=(next:'layers'|'search'|'clipping')=>{setDetails(false);setPanel(p=>p===next?null:next);};
  const openStudyMode=(next:StudyMode)=>{setDetails(false);setPanel(null);setStudyMode(m=>m===next?null:next);};
+ const toggleTheme=()=>{setState(s=>({...s,theme:(s.theme??'dark')==='dark'?'light':'dark' as StudioTheme}));};
 
  const handleStudyFocus=(req:StudyFocusRequest)=>{
   setState(s=>({
@@ -74,6 +76,8 @@ export default function Home(){
    if(e.key==='/'){e.preventDefault();setPanel('search');setDetails(false);}
    else if(e.key==='r'||e.key==='R'){reset();}
    else if(e.key==='g'||e.key==='G'){setState(s=>({...s,ghost:!s.ghost}));}
+   else if(e.key==='l'||e.key==='L'){setState(s=>({...s,showLabels:!s.showLabels}));}
+   else if(e.key==='t'||e.key==='T'){toggleTheme();}
    else if(e.key==='i'||e.key==='I'){setState(s=>s.selected.length>0?{...s,isolate:!s.isolate,explode:0}:s);}
    else if(e.key==='Escape'){setPanel(null);setStudyMode(null);}
   };
@@ -83,8 +87,9 @@ export default function Home(){
 
  const clipping=state.clipping??DEFAULT_CLIPPING;
  const clipActive=clipping.sagittal!==null||clipping.coronal!==null||clipping.transverse!==null;
+ const theme=state.theme??'dark';
 
- return <main className="studio">
+ return <main className="studio" data-theme={theme}>
   {atlas&&<AnatomyScene atlas={atlas} state={{...state,inspectorOpen:(details&&selectedParts.length>0)||studyMode!==null}} onSelect={choosePart} onProgress={n=>{setProgress(n);if(n===100)setError('');}} onError={setError}/>}
   <div className="vignette"/>
   <header className="identity"><div className="eyebrow"><span className="status-dot"/> INTERACTIVE ANATOMY</div><h1>Human Atlas<Badge variant="outline" className="edition">3D</Badge></h1><div className="identity-meta">{atlas?atlas.parts.length.toLocaleString():'2,234'} modeled pieces <span>·</span> BodyParts3D</div></header>
@@ -93,7 +98,9 @@ export default function Home(){
    <Button variant="ghost" className={studyMode==='flashcards'?'active':''} onClick={()=>openStudyMode('flashcards')} aria-label="Spaced-repetition flashcards"><GraduationCap size={16}/><span>Flashcards</span></Button>
    <Button variant="ghost" className={studyMode==='quiz'?'active':''} onClick={()=>openStudyMode('quiz')} aria-label="3D practical exam"><Target size={16}/><span>Quiz</span></Button>
    <Button variant="ghost" className={panel==='clipping'||clipActive?'active':''} onClick={()=>openPanel('clipping')} aria-label="Cross-section clipping planes"><Scissors size={16}/><span>Slice</span></Button>
+   <Button variant="ghost" className={state.showLabels?'active':''} onClick={()=>setState(s=>({...s,showLabels:!s.showLabels}))} aria-label="Toggle 3D callout labels" title="3D Labels (L)"><Tag size={16}/></Button>
    <Button variant="ghost" className={panel==='search'?'active':''} onClick={()=>openPanel('search')} aria-label="Search anatomy"><Search size={18}/><span>Find</span><kbd>/</kbd></Button>
+   <Button variant="ghost" className="icon-button" aria-label="Toggle dark or light studio" title="Studio Theme (T)" onClick={toggleTheme}>{theme==='dark'?<Sun size={17}/>:<Moon size={17}/>}</Button>
    <Button variant="ghost" className="icon-button" aria-label="About this atlas" onClick={()=>{setDetails(false);setPanel(null);setAbout(true);}}><Info size={18}/></Button>
   </nav>
   <section className={`layers-panel glass ${panel==='layers'?'mobile-open':''}`} aria-label="Anatomical layers">
@@ -131,10 +138,10 @@ export default function Home(){
    </div>
   </section>}
   {atlas&&studyMode&&<StudyPanel atlas={atlas} mode={studyMode} selectedConcept={chosen} selectedSystem={selected?.system??null} lastClickedPartId={lastClickedPartId} clickSeq={clickSeq} onFocus={handleStudyFocus} onClose={()=>setStudyMode(null)}/>}
-  <nav className="view-controls glass" aria-label="Camera controls">{(['three-quarter','front','side','back'] as View[]).map((v,i)=><Button variant="ghost" key={v} className={state.view===v?'active':''} aria-pressed={state.view===v} disabled={state.explode>.8&&v!=='front'} onClick={()=>setState(s=>({...s,view:v,reset:s.reset+1,rotate:false}))} title={`${v} view`} aria-label={`${v} view`}><span>{['¾','F','S','B'][i]}</span></Button>)}<i/><Button variant="ghost" aria-label="Toggle X-ray ghost mode" title="Ghost mode (G)" className={state.ghost?'active':''} onClick={()=>setState(s=>({...s,ghost:!s.ghost}))}><Eye size={17}/></Button><Button variant="ghost" disabled={state.explode>=.4} aria-label={state.rotate?'Pause rotation':'Rotate body'} title="Auto rotate" className={state.rotate?'active':''} onClick={()=>setState(s=>({...s,rotate:!s.rotate}))}>{state.rotate?<Pause size={17}/>:<RotateCw size={18}/>}</Button><Button variant="ghost" aria-label="Reset view and layers" title="Reset (R)" onClick={reset}><RotateCcw size={17}/></Button></nav>
+  <nav className="view-controls glass" aria-label="Camera controls">{(['three-quarter','front','side','back','top','bottom'] as View[]).map((v,i)=><Button variant="ghost" key={v} className={state.view===v?'active':''} aria-pressed={state.view===v} disabled={state.explode>.8&&v!=='front'} onClick={()=>setState(s=>({...s,view:v,reset:s.reset+1,rotate:false}))} title={`${v} view`} aria-label={`${v} view`}><span>{['¾','A','L','P','S','I'][i]}</span></Button>)}<i/><Button variant="ghost" aria-label="Toggle X-ray ghost mode" title="Ghost mode (G)" className={state.ghost?'active':''} onClick={()=>setState(s=>({...s,ghost:!s.ghost}))}><Eye size={17}/></Button><Button variant="ghost" disabled={state.explode>=.4} aria-label={state.rotate?'Pause rotation':'Rotate body'} title="Auto rotate" className={state.rotate?'active':''} onClick={()=>setState(s=>({...s,rotate:!s.rotate}))}>{state.rotate?<Pause size={17}/>:<RotateCw size={18}/>}</Button><Button variant="ghost" aria-label="Reset view and layers" title="Reset (R)" onClick={reset}><RotateCcw size={17}/></Button></nav>
   <div className="scene-caption"><span className="caption-line"/><span>{state.isolate?(chosen?.name??'SELECTED STRUCTURE'):state.explode>.95?'ANATOMICAL INVENTORY':state.explode>.05?'SEPARATED STRUCTURES':'ADULT HUMAN · MALE'}</span><span className="caption-line"/></div>
   <div className="bottom-dock glass"><Button variant="ghost" className="mobile-only dock-layers" onClick={()=>openPanel('layers')} aria-label="Open system layers"><Layers3 size={20}/><span>Systems</span></Button><div className="explode-control"><div className="explode-label"><label id="explode-label">Explode anatomy</label><output>{Math.round(state.explode*100)}<span>%</span></output></div><Slider aria-labelledby="explode-label" min={0} max={100} step={1} value={[state.explode*100]} onValueChange={v=>setState(s=>({...s,explode:(Array.isArray(v)?v[0]:v)/100,view:(Array.isArray(v)?v[0]:v)>80?'front':s.view,rotate:false}))}/><div className="slider-endpoints"><span>Assembled</span><span>Every piece</span></div></div><Button variant="ghost" className="dock-reset" onClick={reset} aria-label="Assemble and reset"><RotateCcw size={18}/><span>Reset</span></Button></div>
-  <footer className="studio-footer"><span>{state.explode>.8?'Drag to pan':'Drag to orbit'} <b>·</b> G Ghost <b>·</b> I Isolate <b>·</b> R Reset</span><Button variant="ghost" onClick={()=>{setDetails(false);setPanel(null);setAbout(true);}}>Source & credits <ArrowUpRight size={12}/></Button></footer>
+  <footer className="studio-footer"><span>{state.explode>.8?'Drag to pan':'Drag to orbit'} <b>·</b> L Labels <b>·</b> T Theme <b>·</b> G Ghost <b>·</b> R Reset</span><Button variant="ghost" onClick={()=>{setDetails(false);setPanel(null);setAbout(true);}}>Source & credits <ArrowUpRight size={12}/></Button></footer>
   {progress<100&&!error&&<div className="loading glass" role="status"><Activity size={18}/><div><strong>Preparing the anatomy</strong><span>{progress}% · Loading {atlas?.parts.length.toLocaleString()??'2,234'} pieces</span><div className="loading-track"><i style={{width:`${progress}%`}}/></div></div></div>}
   {error&&<div className="loading glass error" role="alert"><p>{error}</p><Button variant="ghost" onClick={()=>location.reload()}>Reload viewer</Button></div>}
   <Sheet open={details&&selectedParts.length>0} modal={false} disablePointerDismissal onOpenChange={setDetails}><SheetContent initialFocus={detailTitle} className={`detail-sheet glass ${state.isolate?'is-isolated':''}`} showCloseButton={true}><div className="detail-header"><div className="detail-accent" style={{background:system?.color}}/><div className="eyebrow">{system?.name??'ANATOMY'}</div><SheetTitle ref={detailTitle} tabIndex={-1} className="structure-title">{chosen?.name}</SheetTitle></div><div className="detail-scroll" key={`${chosen?.id}-${state.isolate}`}><SheetDescription className="structure-description">{chosen&&selected?explanation(chosen.name,selected.system):''}</SheetDescription>{chosen&&!EXPLANATIONS[chosen.name.toLowerCase()]&&<span className="context-note">System overview · structure identified from source anatomy</span>}<div className="structure-meta"><span>Atlas reference<strong>{chosen?.id}</strong></span><span>Selected pieces<strong>{state.selected.length.toLocaleString()}</strong></span></div>{selectedParts.length>1&&<div className="member-list"><h3>Included structures</h3>{selectedParts.slice(0,50).map(p=><Button variant="ghost" key={p.id} onClick={()=>choosePart(p.id)}><span>{p.name}</span><ChevronRight size={14}/></Button>)}{selectedParts.length>50&&<p>And {selectedParts.length-50} more modeled pieces.</p>}</div>}<a className="source-link" href="https://lifesciencedb.jp/bp3d/" target="_blank" rel="noreferrer">View anatomical source <ArrowUpRight size={14}/></a></div><div className="detail-actions"><Button className={`primary-action ${state.isolate?'active':''}`} onClick={()=>setState(s=>({...s,isolate:!s.isolate,explode:0}))}><Focus size={18}/>{state.isolate?'Show surrounding anatomy':'Isolate structure'}<ChevronRight size={16}/></Button><Button variant="ghost" className="secondary-action" onClick={()=>{setState(s=>({...s,selected:[],isolate:false}));setDetails(false);}}>Clear selection</Button></div></SheetContent></Sheet>
