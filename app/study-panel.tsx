@@ -74,6 +74,7 @@ interface QuizQuestion {
 interface Props {
   atlas: Atlas;
   mode: StudyMode;
+  onChangeMode: (next: StudyMode) => void;
   selectedConcept: Concept | null;
   selectedSystem: SystemId | null;
   lastClickedPartId: string | null;
@@ -102,6 +103,7 @@ function buildSystemDeckConcepts(atlas: Atlas, system: SystemId | 'all', limit =
 export default function StudyPanel({
   atlas,
   mode,
+  onChangeMode,
   selectedConcept,
   selectedSystem,
   lastClickedPartId,
@@ -427,17 +429,16 @@ export default function StudyPanel({
       aria-label="Study suite"
       style={{
         position: 'fixed',
-        top: 76,
-        right: 16,
-        bottom: 92,
-        width: 'min(400px, calc(100vw - 32px))',
+        top: 86,
+        right: 24,
+        bottom: 96,
+        width: 'min(410px, calc(100vw - 32px))',
         zIndex: 35,
         display: 'flex',
         flexDirection: 'column',
         borderRadius: 18,
         padding: 16,
         overflow: 'hidden',
-        boxShadow: '0 20px 50px rgba(15, 23, 42, 0.25)',
       }}
     >
       <div
@@ -445,29 +446,37 @@ export default function StudyPanel({
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'space-between',
-          paddingBottom: 12,
-          borderBottom: '1px solid rgba(148,163,184,0.2)',
-          marginBottom: 12,
+          marginBottom: 10,
         }}
       >
         <div style={{display: 'flex', alignItems: 'center', gap: 8}}>
-          {mode === 'lessons' && <BookOpen size={17} />}
-          {mode === 'flashcards' && <GraduationCap size={17} />}
-          {mode === 'quiz' && <Target size={17} />}
-          {mode === 'clinical' && <Stethoscope size={17} />}
-          <strong style={{fontSize: 14, letterSpacing: '0.02em'}}>
-            {mode === 'lessons'
-              ? '3D Clinical Lessons'
-              : mode === 'flashcards'
-                ? 'Spaced-Repetition Studio'
-                : mode === 'clinical'
-                  ? 'Pathways & Lesion Simulator'
-                  : '3D Practical & OSCE Exam'}
-          </strong>
+          <GraduationCap size={17} />
+          <strong style={{fontSize: 14, letterSpacing: '0.01em'}}>Study Studio</strong>
         </div>
         <Button variant="ghost" className="icon-button" onClick={onClose} aria-label="Close study panel">
           <X size={16} />
         </Button>
+      </div>
+
+      <div className="study-tabs" role="tablist" aria-label="Study modes">
+        {([
+          ['lessons', 'Lessons', BookOpen],
+          ['clinical', 'Clinical', Stethoscope],
+          ['flashcards', 'Cards', GraduationCap],
+          ['quiz', 'Exam', Target],
+        ] as const).map(([id, label, Icon]) => (
+          <Button
+            key={id}
+            role="tab"
+            aria-selected={mode === id}
+            size="sm"
+            variant={mode === id ? 'default' : 'ghost'}
+            onClick={() => onChangeMode(id)}
+            style={{height: 32, padding: '0 6px', fontSize: 12, gap: 5}}
+          >
+            <Icon size={13} /> {label}
+          </Button>
+        ))}
       </div>
 
       <div style={{flex: 1, overflowY: 'auto', paddingRight: 2, display: 'flex', flexDirection: 'column', gap: 12}}>
@@ -502,7 +511,7 @@ export default function StudyPanel({
                   <div className="study-surface-strong" style={{padding: 13, borderRadius: 12, display: 'flex', flexDirection: 'column', gap: 8}}>
                     <Badge variant="secondary" style={{alignSelf: 'flex-start'}}>3D Localized</Badge>
                     <p style={{fontSize: 12.5, lineHeight: 1.48}}>{activeLesion.presentation}</p>
-                    <div style={{padding: 10, borderRadius: 10, background: 'rgba(56,189,248,0.1)', borderLeft: '3px solid #38bdf8'}}>
+                    <div style={{padding: 10, borderRadius: 10, background: 'rgba(56,189,248,0.12)', borderLeft: '3px solid #38bdf8'}}>
                       <div style={{fontSize: 11, fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.06em', color: '#38bdf8', marginBottom: 3}}>
                         {activeLesion.localization}
                       </div>
@@ -558,7 +567,7 @@ export default function StudyPanel({
               {LESSONS.map(l => (
                 <Button
                   key={l.id}
-                  variant={activeLesson.id === l.id ? 'default' : 'ghost'}
+                  variant={activeLesson.id === l.id ? 'default' : 'outline'}
                   size="sm"
                   onClick={() => {
                     setActiveLesson(l);
@@ -575,17 +584,17 @@ export default function StudyPanel({
                 <Badge variant="secondary">
                   Step {stepIdx + 1} / {activeLesson.steps.length}
                 </Badge>
-                <span style={{fontSize: 12, opacity: 0.72}}>{activeLesson.durationMin} min</span>
+                <span style={{fontSize: 12, opacity: 0.78}}>{activeLesson.durationMin} min</span>
               </div>
               <h3 style={{fontSize: 15, fontWeight: 600, marginBottom: 6}}>{activeLesson.title}</h3>
-              <p style={{fontSize: 12.5, opacity: 0.82, lineHeight: 1.45}}>{activeLesson.description}</p>
+              <p style={{fontSize: 12.5, opacity: 0.85, lineHeight: 1.45}}>{activeLesson.description}</p>
             </div>
 
             {currentStep && (
               <div className="study-surface-strong" style={{padding: 14, borderRadius: 12, display: 'flex', flexDirection: 'column', gap: 10}}>
                 <h4 style={{fontSize: 15, fontWeight: 700}}>{currentStep.title}</h4>
                 <p style={{fontSize: 13, lineHeight: 1.55}}>{currentStep.summary}</p>
-                <div style={{padding: 10, borderRadius: 10, background: 'rgba(56,189,248,0.1)', borderLeft: '3px solid #38bdf8'}}>
+                <div style={{padding: 10, borderRadius: 10, background: 'rgba(56,189,248,0.12)', borderLeft: '3px solid #38bdf8'}}>
                   <div style={{fontSize: 11, fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.06em', marginBottom: 4, color: '#38bdf8'}}>
                     Clinical Correlation
                   </div>
@@ -610,21 +619,21 @@ export default function StudyPanel({
             <div style={{display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 6}}>
               <div className="study-surface" style={{padding: 8, borderRadius: 10, textAlign: 'center'}}>
                 <div style={{fontSize: 16, fontWeight: 700}}>{stats.dueCount}</div>
-                <div style={{fontSize: 10.5, opacity: 0.72}}>Due</div>
+                <div style={{fontSize: 10.5, opacity: 0.78}}>Due</div>
               </div>
               <div className="study-surface" style={{padding: 8, borderRadius: 10, textAlign: 'center'}}>
                 <div style={{fontSize: 16, fontWeight: 700, display: 'inline-flex', alignItems: 'center', gap: 3}}>
                   <Flame size={13} /> {streak}
                 </div>
-                <div style={{fontSize: 10.5, opacity: 0.72}}>Streak</div>
+                <div style={{fontSize: 10.5, opacity: 0.78}}>Streak</div>
               </div>
               <div className="study-surface" style={{padding: 8, borderRadius: 10, textAlign: 'center'}}>
                 <div style={{fontSize: 16, fontWeight: 700}}>{stats.retentionRate}%</div>
-                <div style={{fontSize: 10.5, opacity: 0.72}}>Retention</div>
+                <div style={{fontSize: 10.5, opacity: 0.78}}>Retention</div>
               </div>
               <div className="study-surface" style={{padding: 8, borderRadius: 10, textAlign: 'center'}}>
                 <div style={{fontSize: 16, fontWeight: 700}}>{stats.masteredCount}</div>
-                <div style={{fontSize: 10.5, opacity: 0.72}}>Mastered</div>
+                <div style={{fontSize: 10.5, opacity: 0.78}}>Mastered</div>
               </div>
             </div>
 
@@ -661,7 +670,7 @@ export default function StudyPanel({
             </div>
 
             {selectedConcept && selectedSystem && (
-              <Button size="sm" variant="ghost" onClick={handleAddSelectedCard}>
+              <Button size="sm" variant="outline" onClick={handleAddSelectedCard}>
                 + Add selected ({selectedConcept.name}) to deck
               </Button>
             )}
@@ -670,7 +679,7 @@ export default function StudyPanel({
               <div className="study-surface-strong" style={{padding: 14, borderRadius: 14, display: 'flex', flexDirection: 'column', gap: 12}}>
                 <div style={{display: 'flex', justifyContent: 'space-between', alignItems: 'center'}}>
                   <Badge variant="secondary">{cardStyle === 'visual-3d' ? '3D Visual ID' : 'Clinical Recall'}</Badge>
-                  <span style={{fontSize: 11.5, opacity: 0.72}}>{dueQueue.length} due</span>
+                  <span style={{fontSize: 11.5, opacity: 0.78}}>{dueQueue.length} due</span>
                 </div>
 
                 {cardStyle === 'visual-3d' ? (
@@ -679,7 +688,7 @@ export default function StudyPanel({
                   </p>
                 ) : (
                   <div style={{display: 'flex', flexDirection: 'column', gap: 6}}>
-                    <div style={{fontSize: 12, opacity: 0.72}}>Which structure matches this functional/clinical profile?</div>
+                    <div style={{fontSize: 12, opacity: 0.78}}>Which structure matches this functional/clinical profile?</div>
                     <p style={{fontSize: 13, lineHeight: 1.5}}>
                       {currentCardDossier
                         ? `${currentCardDossier.functionSummary} ${currentCardDossier.clinicalPearl}`
@@ -692,14 +701,14 @@ export default function StudyPanel({
                   <Button onClick={handleRevealCard}>Reveal Answer & 3D Target</Button>
                 ) : (
                   <>
-                    <div style={{padding: 12, borderRadius: 10, background: 'rgba(56,189,248,0.1)', borderLeft: '3px solid #38bdf8'}}>
+                    <div style={{padding: 12, borderRadius: 10, background: 'rgba(56,189,248,0.12)', borderLeft: '3px solid #38bdf8'}}>
                       <div style={{fontSize: 16, fontWeight: 700, marginBottom: 2}}>{currentCard.name}</div>
                       {currentCardDossier && (
-                        <div style={{fontSize: 12, fontStyle: 'italic', opacity: 0.8, marginBottom: 4}}>
+                        <div style={{fontSize: 12, fontStyle: 'italic', opacity: 0.85, marginBottom: 4}}>
                           {currentCardDossier.latin} · {currentCardDossier.region}
                         </div>
                       )}
-                      <div style={{fontSize: 11.5, opacity: 0.7, marginBottom: 6}}>
+                      <div style={{fontSize: 11.5, opacity: 0.75, marginBottom: 6}}>
                         {currentCard.conceptId} · {SYSTEMS.find(s => s.id === currentCard.system)?.name}
                       </div>
                       <p style={{fontSize: 12.5, lineHeight: 1.45}}>
@@ -721,7 +730,7 @@ export default function StudyPanel({
                           style={{display: 'flex', flexDirection: 'column', height: 'auto', padding: '6px 4px', gap: 2}}
                         >
                           <span style={{fontSize: 12}}>{label}</span>
-                          <span style={{fontSize: 10, opacity: 0.75}}>{previewIntervalLabel(currentCard, rating)}</span>
+                          <span style={{fontSize: 10, opacity: 0.78}}>{previewIntervalLabel(currentCard, rating)}</span>
                         </Button>
                       ))}
                     </div>
@@ -743,7 +752,7 @@ export default function StudyPanel({
 
             {heatmapEntries.length > 0 && (
               <div className="study-surface" style={{padding: 12, borderRadius: 12, display: 'flex', flexDirection: 'column', gap: 7}}>
-                <div style={{fontSize: 11.5, fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.06em', opacity: 0.72}}>
+                <div style={{fontSize: 11.5, fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.06em', opacity: 0.78}}>
                   System Mastery Heatmap
                 </div>
                 {heatmapEntries.map(([sysId, data]) => {
@@ -780,7 +789,7 @@ export default function StudyPanel({
                         Score: {score} / {questions.length} ({Math.round((score / Math.max(1, questions.length)) * 100)}%)
                       </strong>
                     </div>
-                    <div style={{fontSize: 12, opacity: 0.75}}>Completed in {elapsedSec}s</div>
+                    <div style={{fontSize: 12, opacity: 0.78}}>Completed in {elapsedSec}s</div>
                     {missed.length > 0 && (
                       <div style={{display: 'flex', flexDirection: 'column', gap: 6, marginTop: 6}}>
                         <div style={{fontSize: 12, fontWeight: 600}}>Click a missed structure to fly camera:</div>
@@ -851,7 +860,7 @@ export default function StudyPanel({
                           justifyContent: 'space-between',
                           fontSize: 12,
                           padding: '3px 0',
-                          borderBottom: '1px solid rgba(148,163,184,0.16)',
+                          borderBottom: '1px solid rgba(148,163,184,0.18)',
                         }}
                       >
                         <span>
@@ -879,7 +888,7 @@ export default function StudyPanel({
 
                   {quizType === 'pin-drop' ? (
                     <>
-                      <div style={{fontSize: 13, opacity: 0.78}}>Click this structure directly on the 3D body:</div>
+                      <div style={{fontSize: 13, opacity: 0.82}}>Click this structure directly on the 3D body:</div>
                       <div style={{fontSize: 17, fontWeight: 700}}>{currentQuestion.concept.name}</div>
                     </>
                   ) : (
@@ -915,8 +924,8 @@ export default function StudyPanel({
                         borderRadius: 10,
                         background:
                           feedback === 'correct'
-                            ? 'rgba(16,185,129,0.18)'
-                            : 'rgba(239,68,68,0.18)',
+                            ? 'rgba(16,185,129,0.2)'
+                            : 'rgba(239,68,68,0.2)',
                         fontSize: 13,
                         fontWeight: 600,
                       }}
