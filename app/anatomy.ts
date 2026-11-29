@@ -22,7 +22,7 @@ export interface Atlas {version:string;sex?:'male';source?:string;scope?:string;
 export type View = 'three-quarter'|'front'|'back'|'side'|'top'|'bottom';
 export type StudioTheme = 'dark'|'light';
 export interface ClippingState {sagittal:number|null;coronal:number|null;transverse:number|null}
-export interface SceneState {inspectorOpen?:boolean;explode:number;visible:SystemId[];selected:string[];isolate:boolean;ghost?:boolean;showLabels?:boolean;theme?:StudioTheme;clipping?:ClippingState;view:View;rotate:boolean;reset:number}
+export interface SceneState {inspectorOpen?:boolean;explode:number;visible:SystemId[];selected:string[];hiddenIds?:string[];isolate:boolean;ghost?:boolean;showLabels?:boolean;theme?:StudioTheme;clipping?:ClippingState;view:View;rotate:boolean;reset:number}
 export const DEFAULT_VISIBLE:SystemId[] = ['cardiac','sensory','skeletal','muscular','arterial','venous','nervous','respiratory','digestive','urinary','lymphatic','endocrine','reproductive','connective'];
 export const DEFAULT_CLIPPING:ClippingState = {sagittal:null,coronal:null,transverse:null};
 export const EXPLANATIONS:Record<string,string> = {
