@@ -1,4 +1,4 @@
-import type {SystemId} from './anatomy';
+import type {ClippingState, SystemId, View} from './anatomy';
 
 export type ReviewRating = 1 | 2 | 3 | 4;
 
@@ -19,7 +19,7 @@ export interface StudyCard {
 export interface QuizAttempt {
   id: string;
   timestamp: number;
-  mode: 'pin-drop' | 'visual-id';
+  mode: 'pin-drop' | 'visual-id' | 'bell-ringer';
   system: SystemId | 'all';
   score: number;
   total: number;
@@ -38,6 +38,19 @@ export interface StructureNote {
   updatedAt: number;
 }
 
+export interface SavedScene {
+  id: string;
+  name: string;
+  createdAt: number;
+  visible: SystemId[];
+  hiddenIds: string[];
+  selected: string[];
+  isolate: boolean;
+  ghost: boolean;
+  clipping: ClippingState;
+  view: View;
+}
+
 export interface StudyStats {
   totalCards: number;
   dueCount: number;
@@ -47,7 +60,7 @@ export interface StudyStats {
 }
 
 const DB_NAME = 'human-atlas-study-v1';
-const DB_VERSION = 2;
+const DB_VERSION = 3;
 
 function openStudyDb(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
@@ -69,6 +82,9 @@ function openStudyDb(): Promise<IDBDatabase> {
       }
       if (!db.objectStoreNames.contains('notes')) {
         db.createObjectStore('notes', {keyPath: 'conceptId'});
+      }
+      if (!db.objectStoreNames.contains('scenes')) {
+        db.createObjectStore('scenes', {keyPath: 'id'});
       }
     };
     req.onsuccess = () => resolve(req.result);
@@ -169,6 +185,17 @@ export function previewIntervalLabel(card: StudyCard, rating: ReviewRating): str
   return `${months}mo`;
 }
 
+export function exportCardsToCsv(cards: StudyCard[]): string {
+  const esc = (v: string) => `"${v.replace(/"/g, '""')}"`;
+  const header = ['Front (Structure)', 'Back (System & Atlas ID)', 'Tags'];
+  const rows = cards.map(c => [
+    esc(c.name),
+    esc(`${c.system} · ${c.conceptId}`),
+    esc(`human-atlas ${c.system}`),
+  ]);
+  return [header.join(','), ...rows.map(r => r.join(','))].join('\n');
+}
+
 export async function getAllCards(): Promise<StudyCard[]> {
   try {
     return await runTx<StudyCard[]>('cards', 'readonly', store => store.getAll());
@@ -211,6 +238,23 @@ export async function saveStructureNote(conceptId: string, text: string): Promis
   await runTx('notes', 'readwrite', s =>
     s.put({conceptId, text, updatedAt: Date.now()})
   );
+}
+
+export async function getSavedScenes(): Promise<SavedScene[]> {
+  try {
+    const all = await runTx<SavedScene[]>('scenes', 'readonly', s => s.getAll());
+    return all.sort((a, b) => b.createdAt - a.createdAt);
+  } catch {
+    return [];
+  }
+}
+
+export async function saveSceneBookmark(scene: SavedScene): Promise<void> {
+  await runTx('scenes', 'readwrite', s => s.put(scene));
+}
+
+export async function deleteSceneBookmark(id: string): Promise<void> {
+  await runTx('scenes', 'readwrite', s => s.delete(id));
 }
 
 export async function recordStudyActivity(): Promise<void> {

@@ -1,7 +1,7 @@
 import {flushSync} from 'react-dom';
 import {registerAtlasTools} from './agent-tools';
 import {useEffect,useMemo,useRef,useState} from 'react';
-import {Activity,ArrowUpRight,BookOpen,Camera,ChevronRight,Eye,EyeOff,Focus,GraduationCap,Info,Keyboard,Layers3,Moon,Pause,Plus,RotateCcw,RotateCw,Ruler,Scissors,Search,Stethoscope,Sun,Tag,Target,Undo2,X} from 'lucide-react';
+import {Activity,ArrowUpRight,Bookmark,BookOpen,Camera,ChevronRight,Eye,EyeOff,Focus,GraduationCap,Info,Keyboard,Layers3,Moon,Pause,Plus,RotateCcw,RotateCw,Ruler,Scissors,Search,Stethoscope,Sun,Tag,Target,Trash2,Undo2,Volume2,X} from 'lucide-react';
 import {Button} from '@/components/ui/button';
 import {Badge} from '@/components/ui/badge';
 import {Slider} from '@/components/ui/slider';
@@ -11,15 +11,25 @@ import {Combobox,ComboboxInput,ComboboxContent,ComboboxList,ComboboxItem,Combobo
 import AnatomyScene from './scene';
 import StudyPanel, {type StudyFocusRequest, type StudyMode} from './study-panel';
 import {findSpatialNeighbors,getDossier} from './anatomy-dossier';
-import {createCard,getStructureNote,saveCard,saveStructureNote} from './study-db';
+import {createCard,deleteSceneBookmark,getSavedScenes,getStructureNote,saveCard,saveSceneBookmark,saveStructureNote,type SavedScene} from './study-db';
 import {DEFAULT_CLIPPING,DEFAULT_VISIBLE,SYSTEMS,EXPLANATIONS,explanation,type Atlas,type ClippingState,type Concept,type SceneState,type StudioTheme,type SystemId,type View} from './anatomy';
 import './viewport-pro.css';
 
 const initial:SceneState={explode:0,visible:DEFAULT_VISIBLE,selected:[],hiddenIds:[],isolate:false,ghost:false,showLabels:false,measureMode:false,snapshotSeq:0,theme:'dark',clipping:DEFAULT_CLIPPING,view:'three-quarter',rotate:false,reset:0};
 
+function speakTerm(text:string){
+ if(typeof window==='undefined'||!('speechSynthesis' in window))return;
+ try{
+  window.speechSynthesis.cancel();
+  const u=new SpeechSynthesisUtterance(text);
+  u.rate=0.92;
+  window.speechSynthesis.speak(u);
+ }catch{}
+}
+
 export default function Home(){
  const detailTitle=useRef<HTMLHeadingElement>(null);
- const [atlas,setAtlas]=useState<Atlas|null>(null),[state,setState]=useState(initial),[progress,setProgress]=useState(0),[error,setError]=useState(''),[panel,setPanel]=useState<'layers'|'search'|'clipping'|null>(null),[details,setDetails]=useState(false),[about,setAbout]=useState(false),[shortcutsOpen,setShortcutsOpen]=useState(false),[query,setQuery]=useState(''),[chosen,setChosen]=useState<Concept|null>(null);
+ const [atlas,setAtlas]=useState<Atlas|null>(null),[state,setState]=useState(initial),[progress,setProgress]=useState(0),[error,setError]=useState(''),[panel,setPanel]=useState<'layers'|'search'|'clipping'|'scenes'|null>(null),[details,setDetails]=useState(false),[about,setAbout]=useState(false),[shortcutsOpen,setShortcutsOpen]=useState(false),[query,setQuery]=useState(''),[chosen,setChosen]=useState<Concept|null>(null);
  const [studyMode,setStudyMode]=useState<StudyMode|null>(null);
  const [lastClickedPartId,setLastClickedPartId]=useState<string|null>(null);
  const [clickSeq,setClickSeq]=useState(0);
@@ -27,8 +37,12 @@ export default function Home(){
  const [noteText,setNoteText]=useState('');
  const [noteSaved,setNoteSaved]=useState(false);
  const [cardAddedToast,setCardAddedToast]=useState(false);
+ const [savedScenes,setSavedScenes]=useState<SavedScene[]>([]);
+ const [sceneName,setSceneName]=useState('');
 
  useEffect(()=>{const abort=new AbortController();setProgress(0);setError('');setAtlas(null);setChosen(null);setDetails(false);setState({...initial,visible:DEFAULT_VISIBLE,clipping:DEFAULT_CLIPPING});fetch('/models/atlas.json',{signal:abort.signal}).then(r=>{if(!r.ok)throw new Error('The anatomy catalogue could not be loaded.');return r.json();}).then(data=>setAtlas(data as Atlas)).catch(e=>{if(e.name!=='AbortError')setError(e.message);});return()=>abort.abort();},[]);
+
+ useEffect(()=>{getSavedScenes().then(setSavedScenes);},[]);
 
  useEffect(()=>{
   if(!chosen){setNoteText('');return;}
@@ -95,9 +109,50 @@ export default function Home(){
   setCardAddedToast(true);
  };
 
+ const handleSaveScene=async()=>{
+  const label=sceneName.trim()||chosen?.name||`Dissection ${savedScenes.length+1}`;
+  const bookmark:SavedScene={
+   id:`scene:${Date.now()}`,
+   name:label,
+   createdAt:Date.now(),
+   visible:state.visible,
+   hiddenIds:state.hiddenIds??[],
+   selected:state.selected,
+   isolate:state.isolate,
+   ghost:Boolean(state.ghost),
+   clipping:state.clipping??DEFAULT_CLIPPING,
+   view:state.view,
+  };
+  await saveSceneBookmark(bookmark);
+  setSavedScenes(await getSavedScenes());
+  setSceneName('');
+ };
+
+ const handleLoadScene=(sc:SavedScene)=>{
+  setState(s=>({
+   ...s,
+   visible:sc.visible,
+   hiddenIds:sc.hiddenIds,
+   selected:sc.selected,
+   isolate:sc.isolate,
+   ghost:sc.ghost,
+   clipping:sc.clipping,
+   view:sc.view,
+   explode:0,
+   rotate:false,
+   reset:s.reset+1,
+  }));
+  setPanel(null);
+ };
+
+ const handleDeleteScene=async(id:string)=>{
+  await deleteSceneBookmark(id);
+  setSavedScenes(await getSavedScenes());
+ };
+
  const toggle=(id:SystemId)=>{setDetails(false);setState(s=>({...s,selected:[],isolate:false,visible:s.visible.includes(id)?s.visible.filter(x=>x!==id):[...s.visible,id]}));};
  const reset=()=>{setHideHistory([]);setState(s=>({...initial,theme:s.theme??'dark',visible:DEFAULT_VISIBLE,clipping:DEFAULT_CLIPPING,reset:s.reset+1}));setChosen(null);setDetails(false);setPanel(null);};
- const openPanel=(next:'layers'|'search'|'clipping')=>{setDetails(false);setPanel(p=>p===next?null:next);};
+ const openPanel=(next:'layers'|'search'|'clipping'|'scenes')=>{setDetails(false);setPanel(p=>p===next?null:next);};
  const openStudyMode=(next:StudyMode)=>{setDetails(false);setPanel(null);setStudyMode(m=>m===next?null:next);};
  const toggleTheme=()=>{setState(s=>({...s,theme:(s.theme??'dark')==='dark'?'light':'dark' as StudioTheme}));};
  const takeSnapshot=()=>{setState(s=>({...s,snapshotSeq:(s.snapshotSeq??0)+1}));};
@@ -155,6 +210,7 @@ export default function Home(){
    <Button variant="ghost" className={studyMode==='flashcards'?'active':''} onClick={()=>openStudyMode('flashcards')} aria-label="Spaced-repetition flashcards"><GraduationCap size={16}/><span>Flashcards</span></Button>
    <Button variant="ghost" className={studyMode==='quiz'?'active':''} onClick={()=>openStudyMode('quiz')} aria-label="3D practical exam"><Target size={16}/><span>Quiz</span></Button>
    <Button variant="ghost" className={panel==='clipping'||clipActive?'active':''} onClick={()=>openPanel('clipping')} aria-label="Cross-section clipping planes"><Scissors size={16}/><span>Slice</span></Button>
+   <Button variant="ghost" className={panel==='scenes'?'active':''} onClick={()=>openPanel('scenes')} aria-label="Saved dissection scenes" title="Saved Scenes"><Bookmark size={16}/></Button>
    <Button variant="ghost" className={state.measureMode?'active':''} onClick={()=>setState(s=>({...s,measureMode:!s.measureMode}))} aria-label="3D Caliper measure tool" title="3D Caliper (M)"><Ruler size={16}/></Button>
    <Button variant="ghost" className={state.showLabels?'active':''} onClick={()=>setState(s=>({...s,showLabels:!s.showLabels}))} aria-label="Toggle 3D callout labels" title="3D Labels (L)"><Tag size={16}/></Button>
    <Button variant="ghost" onClick={takeSnapshot} aria-label="Download PNG snapshot" title="Snapshot PNG (P)"><Camera size={16}/></Button>
@@ -170,6 +226,22 @@ export default function Home(){
    <div className="panel-foot"><span>{visibleCount.toLocaleString()} visible</span>{hideHistory.length>0?<Button variant="ghost" onClick={undoHide} title="Undo dissection (Z)"><Undo2 size={14}/> Undo</Button>:<Button variant="ghost" onClick={()=>setState(s=>({...s,visible:[],selected:[],isolate:false}))}>Hide all</Button>}</div>
   </section>
   {panel==='search'&&<section className="search-panel glass" aria-label="Find anatomy"><div className="panel-heading"><span>Find a structure</span><Button variant="ghost" className="icon-button" onClick={()=>setPanel(null)} aria-label="Close search"><X size={18}/></Button></div><Combobox<Concept> items={results} value={null} onValueChange={value=>{if(value)choose(value);}} inputValue={query} onInputValueChange={setQuery} itemToStringLabel={c=>c.name} filter={null} open onOpenChange={open=>{if(!open)setPanel(null);}}><ComboboxInput autoFocus placeholder="Cerebellum, vagus nerve, heart, femur…" aria-label="Search named anatomical structures" showTrigger={false}/><ComboboxContent className="anatomy-search-results"><ComboboxEmpty>No structures match your search.</ComboboxEmpty><ComboboxList>{(c:Concept)=><ComboboxItem key={c.id} value={c}><span className="search-result-name">{c.name}</span><span className="small-number">{c.elements.length} {c.elements.length===1?'piece':'pieces'}</span></ComboboxItem>}</ComboboxList></ComboboxContent></Combobox><p className="search-note">{query?'Showing up to 80 matches. Refine your search to find smaller structures.':'Start with a major organ, or search every named structure.'}</p></section>}
+  {panel==='scenes'&&<section className="search-panel glass" aria-label="Saved dissection scenes" style={{maxWidth:360}}>
+   <div className="panel-heading"><span>Saved Dissection Scenes</span><Button variant="ghost" className="icon-button" onClick={()=>setPanel(null)} aria-label="Close scenes"><X size={18}/></Button></div>
+   <div style={{display:'flex',gap:6,marginBottom:12}}>
+    <input value={sceneName} onChange={e=>setSceneName(e.target.value)} placeholder="e.g., Neuro + Thoracic Slice" className="study-select" style={{flex:1}} />
+    <Button size="sm" onClick={handleSaveScene}>Save</Button>
+   </div>
+   {savedScenes.length===0?<p className="search-note">Save your current layers, dissected structures, clipping planes, and camera angle to restore anytime.</p>:<div style={{display:'flex',flexDirection:'column',gap:6}}>
+    {savedScenes.map(sc=><div key={sc.id} style={{display:'flex',alignItems:'center',gap:6}}>
+     <Button variant="outline" size="sm" style={{flex:1,justifyContent:'space-between'}} onClick={()=>handleLoadScene(sc)}>
+      <span>{sc.name}</span>
+      <span style={{fontSize:11,opacity:.65}}>{sc.visible.length} sys</span>
+     </Button>
+     <Button variant="ghost" className="icon-button" onClick={()=>handleDeleteScene(sc.id)} aria-label="Delete scene"><Trash2 size={14}/></Button>
+    </div>)}
+   </div>}
+  </section>}
   {panel==='clipping'&&<section className="search-panel glass" aria-label="Anatomical cross-section planes" style={{maxWidth:340}}>
    <div className="panel-heading"><span>Cross-Section Planes</span><Button variant="ghost" className="icon-button" onClick={()=>setPanel(null)} aria-label="Close clipping"><X size={18}/></Button></div>
    <div style={{display:'flex',flexDirection:'column',gap:14,padding:'8px 2px'}}>
@@ -208,7 +280,7 @@ export default function Home(){
    <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',marginBottom:12}}><strong>Keyboard Shortcuts</strong><Button variant="ghost" className="icon-button" onClick={()=>setShortcutsOpen(false)}><X size={16}/></Button></div>
    {[['Search structures','/'],['Isolate selected','I'],['Ghost / X-ray mode','G'],['Hide / Dissect selected','H'],['Undo last dissection','Z'],['3D Caliper measure tool','M'],['Download PNG snapshot','P'],['Toggle 3D callout labels','L'],['Switch Dark / Light studio','T'],['Reset camera & layers','R'],['Close panels / exit caliper','Esc']].map(([label,k])=><div key={k} className="shortcut-row"><span>{label}</span><span className="shortcut-key">{k}</span></div>)}
   </div></div>}
-  <Sheet open={details&&selectedParts.length>0} modal={false} disablePointerDismissal onOpenChange={setDetails}><SheetContent initialFocus={detailTitle} className={`detail-sheet glass ${state.isolate?'is-isolated':''}`} showCloseButton={true}><div className="detail-header"><div className="detail-accent" style={{background:system?.color}}/><div className="eyebrow">{system?.name??'ANATOMY'}{dossier?` · ${dossier.region}`:''}</div><SheetTitle ref={detailTitle} tabIndex={-1} className="structure-title">{chosen?.name}</SheetTitle>{dossier&&<div style={{fontSize:12,fontStyle:'italic',opacity:.78,marginTop:2}}>{dossier.latin}</div>}</div><div className="detail-scroll" key={`${chosen?.id}-${state.isolate}`}>
+  <Sheet open={details&&selectedParts.length>0} modal={false} disablePointerDismissal onOpenChange={setDetails}><SheetContent initialFocus={detailTitle} className={`detail-sheet glass ${state.isolate?'is-isolated':''}`} showCloseButton={true}><div className="detail-header"><div className="detail-accent" style={{background:system?.color}}/><div className="eyebrow">{system?.name??'ANATOMY'}{dossier?` · ${dossier.region}`:''}</div><div style={{display:'flex',alignItems:'center',gap:6}}><SheetTitle ref={detailTitle} tabIndex={-1} className="structure-title">{chosen?.name}</SheetTitle>{chosen&&<Button variant="ghost" className="icon-button" onClick={()=>speakTerm(dossier?`${chosen.name}. ${dossier.latin}`:chosen.name)} aria-label="Pronounce structure name" title="Pronounce"><Volume2 size={15}/></Button>}</div>{dossier&&<div style={{fontSize:12,fontStyle:'italic',opacity:.78,marginTop:2}}>{dossier.latin}</div>}</div><div className="detail-scroll" key={`${chosen?.id}-${state.isolate}`}>
    <SheetDescription className="structure-description">{dossier?.functionSummary??(chosen&&selected?explanation(chosen.name,selected.system):'')}</SheetDescription>
    {dossier&&<>
     <div className="dossier-card"><div className="dossier-label">Blood Supply</div><div className="dossier-value">{dossier.bloodSupply}</div></div>
@@ -231,6 +303,6 @@ export default function Home(){
    {selectedParts.length>1&&<div className="member-list"><h3>Included structures</h3>{selectedParts.slice(0,50).map(p=><Button variant="ghost" key={p.id} onClick={()=>choosePart(p.id)}><span>{p.name}</span><ChevronRight size={14}/></Button>)}{selectedParts.length>50&&<p>And {selectedParts.length-50} more modeled pieces.</p>}</div>}
    <a className="source-link" href="https://lifesciencedb.jp/bp3d/" target="_blank" rel="noreferrer">View anatomical source <ArrowUpRight size={14}/></a>
   </div><div className="detail-actions"><Button className={`primary-action ${state.isolate?'active':''}`} onClick={()=>setState(s=>({...s,isolate:!s.isolate,explode:0}))}><Focus size={18}/>{state.isolate?'Show surrounding anatomy':'Isolate structure'}<ChevronRight size={16}/></Button><Button variant="ghost" className="secondary-action" onClick={()=>{setState(s=>({...s,selected:[],isolate:false}));setDetails(false);}}>Clear selection</Button></div></SheetContent></Sheet>
-  <Sheet open={about} onOpenChange={setAbout}><SheetContent className="about-sheet glass"><div className="eyebrow">SOURCE & SCOPE</div><SheetTitle className="structure-title">A body, revealed.</SheetTitle><SheetDescription>Explore the adult male reference anatomy from BodyParts3D.</SheetDescription><div className="about-copy"><p><strong>Male · BodyParts3D</strong><br/>2,234 individual meshes and 3,432 named concepts from an adult male reference anatomy.</p><p>All study decks, notes, spaced-repetition intervals, and exam scores are stored 100% locally in your browser via IndexedDB with zero external API keys.</p><h3>Source</h3><p>BodyParts3D, © The Database Center for Life Science licensed under CC Attribution 4.0 International.</p><a href="https://dbarchive.biosciencedbc.jp/en/bodyparts3d/lic.html" target="_blank" rel="noreferrer">Dataset license <ArrowUpRight size={14}/></a><a href="https://dbarchive.biosciencedbc.jp/en/bodyparts3d/download.html" target="_blank" rel="noreferrer">Original geometry & metadata <ArrowUpRight size={14}/></a><a href="https://academic.oup.com/nar/article/37/suppl_1/D782/1000752" target="_blank" rel="noreferrer">Read the source publication <ArrowUpRight size={14}/></a></div></SheetContent></Sheet>
+  <Sheet open={about} onOpenChange={setAbout}><SheetContent className="about-sheet glass"><div className="eyebrow">SOURCE & SCOPE</div><SheetTitle className="structure-title">A body, revealed.</SheetTitle><SheetDescription>Explore the adult male reference anatomy from BodyParts3D.</SheetDescription><div className="about-copy"><p><strong>Male · BodyParts3D</strong><br/>2,234 individual meshes and 3,432 named concepts from an adult male reference anatomy.</p><p>All study decks, notes, saved scenes, spaced-repetition intervals, and exam scores are stored 100% locally in your browser via IndexedDB with zero external API keys.</p><h3>Source</h3><p>BodyParts3D, © The Database Center for Life Science licensed under CC Attribution 4.0 International.</p><a href="https://dbarchive.biosciencedbc.jp/en/bodyparts3d/lic.html" target="_blank" rel="noreferrer">Dataset license <ArrowUpRight size={14}/></a><a href="https://dbarchive.biosciencedbc.jp/en/bodyparts3d/download.html" target="_blank" rel="noreferrer">Original geometry & metadata <ArrowUpRight size={14}/></a><a href="https://academic.oup.com/nar/article/37/suppl_1/D782/1000752" target="_blank" rel="noreferrer">Read the source publication <ArrowUpRight size={14}/></a></div></SheetContent></Sheet>
  </main>;
 }
