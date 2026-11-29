@@ -1,7 +1,7 @@
 import {flushSync} from 'react-dom';
 import {registerAtlasTools} from './agent-tools';
 import {useEffect,useMemo,useRef,useState} from 'react';
-import {Activity,ArrowUpRight,BookOpen,Camera,ChevronRight,Eye,EyeOff,Focus,GraduationCap,Info,Keyboard,Layers3,Moon,Pause,Plus,RotateCcw,RotateCw,Ruler,Scissors,Search,Sun,Tag,Target,Undo2,X} from 'lucide-react';
+import {Activity,ArrowUpRight,BookOpen,Camera,ChevronRight,Eye,EyeOff,Focus,GraduationCap,Info,Keyboard,Layers3,Moon,Pause,Plus,RotateCcw,RotateCw,Ruler,Scissors,Search,Stethoscope,Sun,Tag,Target,Undo2,X} from 'lucide-react';
 import {Button} from '@/components/ui/button';
 import {Badge} from '@/components/ui/badge';
 import {Slider} from '@/components/ui/slider';
@@ -151,6 +151,7 @@ export default function Home(){
   <header className="identity"><div className="eyebrow"><span className="status-dot"/> INTERACTIVE ANATOMY</div><h1>Human Atlas<Badge variant="outline" className="edition">3D</Badge></h1><div className="identity-meta">{atlas?atlas.parts.length.toLocaleString():'2,234'} modeled pieces <span>·</span> BodyParts3D{hiddenCount>0?` · ${hiddenCount} dissected`:''}{state.measureMode?' · Caliper Active':''}</div></header>
   <nav className="top-actions" aria-label="Explorer panels">
    <Button variant="ghost" className={studyMode==='lessons'?'active':''} onClick={()=>openStudyMode('lessons')} aria-label="Interactive lessons"><BookOpen size={16}/><span>Lessons</span></Button>
+   <Button variant="ghost" className={studyMode==='clinical'?'active':''} onClick={()=>openStudyMode('clinical')} aria-label="Clinical pathways and lesion simulator"><Stethoscope size={16}/><span>Clinical</span></Button>
    <Button variant="ghost" className={studyMode==='flashcards'?'active':''} onClick={()=>openStudyMode('flashcards')} aria-label="Spaced-repetition flashcards"><GraduationCap size={16}/><span>Flashcards</span></Button>
    <Button variant="ghost" className={studyMode==='quiz'?'active':''} onClick={()=>openStudyMode('quiz')} aria-label="3D practical exam"><Target size={16}/><span>Quiz</span></Button>
    <Button variant="ghost" className={panel==='clipping'||clipActive?'active':''} onClick={()=>openPanel('clipping')} aria-label="Cross-section clipping planes"><Scissors size={16}/><span>Slice</span></Button>

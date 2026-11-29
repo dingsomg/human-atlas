@@ -10,6 +10,7 @@ import {
   Play,
   RotateCcw,
   Sparkles,
+  Stethoscope,
   Target,
   Trophy,
   X,
@@ -26,6 +27,13 @@ import {
   type View,
 } from './anatomy';
 import {getDossier} from './anatomy-dossier';
+import {
+  LESION_CASES,
+  PATHWAYS,
+  resolveClinicalTarget,
+  type AnatomicalPathway,
+  type LesionCase,
+} from './clinical-cases';
 import {LESSONS, resolveLessonStep, type LessonModule} from './lessons';
 import {
   computeStudyStats,
@@ -44,7 +52,7 @@ import {
   type StudyCard,
 } from './study-db';
 
-export type StudyMode = 'lessons' | 'flashcards' | 'quiz';
+export type StudyMode = 'lessons' | 'flashcards' | 'quiz' | 'clinical';
 
 export interface StudyFocusRequest {
   selected: string[];
@@ -101,6 +109,11 @@ export default function StudyPanel({
   const [activeLesson, setActiveLesson] = useState<LessonModule>(LESSONS[0]);
   const [stepIdx, setStepIdx] = useState(0);
 
+  const [clinicalTab, setClinicalTab] = useState<'lesions' | 'pathways'>('lesions');
+  const [activeLesion, setActiveLesion] = useState<LesionCase | null>(null);
+  const [activePathway, setActivePathway] = useState<AnatomicalPathway>(PATHWAYS[0]);
+  const [pathwayStepIdx, setPathwayStepIdx] = useState(0);
+
   const [cards, setCards] = useState<StudyCard[]>([]);
   const [streak, setStreak] = useState(0);
   const [deckSystem, setDeckSystem] = useState<SystemId | 'all'>('all');
@@ -155,6 +168,32 @@ export default function StudyPanel({
       view: step.view,
     });
   }, [mode, activeLesson, stepIdx, atlas]);
+
+  useEffect(() => {
+    if (mode !== 'clinical' || clinicalTab !== 'pathways') return;
+    const step = activePathway.steps[pathwayStepIdx];
+    if (!step) return;
+    const ids = resolveClinicalTarget(atlas, step.targetQuery);
+    onFocus({
+      selected: ids,
+      visible: step.systems,
+      isolate: false,
+      ghost: true,
+      view: step.view,
+    });
+  }, [mode, clinicalTab, activePathway, pathwayStepIdx, atlas]);
+
+  const focusLesion = (c: LesionCase) => {
+    setActiveLesion(c);
+    const ids = resolveClinicalTarget(atlas, c.targetQuery);
+    onFocus({
+      selected: ids,
+      visible: c.systems,
+      isolate: false,
+      ghost: true,
+      view: c.view,
+    });
+  };
 
   const stats = useMemo(() => computeStudyStats(cards), [cards]);
 
@@ -345,6 +384,7 @@ export default function StudyPanel({
   const currentQuestion = questions[qIdx];
   const currentCardDossier = currentCard ? getDossier(currentCard.name, currentCard.system) : null;
   const heatmapEntries = Object.entries(stats.bySystem).filter(([, v]) => v.total > 0);
+  const currentPathStep = activePathway.steps[pathwayStepIdx];
 
   return (
     <aside
@@ -379,12 +419,15 @@ export default function StudyPanel({
           {mode === 'lessons' && <BookOpen size={17} />}
           {mode === 'flashcards' && <GraduationCap size={17} />}
           {mode === 'quiz' && <Target size={17} />}
+          {mode === 'clinical' && <Stethoscope size={17} />}
           <strong style={{fontSize: 14, letterSpacing: '0.02em'}}>
             {mode === 'lessons'
               ? '3D Clinical Lessons'
               : mode === 'flashcards'
                 ? 'Spaced-Repetition Studio'
-                : '3D Practical Exam'}
+                : mode === 'clinical'
+                  ? 'Pathways & Lesion Simulator'
+                  : '3D Practical Exam'}
           </strong>
         </div>
         <Button variant="ghost" className="icon-button" onClick={onClose} aria-label="Close study panel">
@@ -393,6 +436,87 @@ export default function StudyPanel({
       </div>
 
       <div style={{flex: 1, overflowY: 'auto', paddingRight: 2, display: 'flex', flexDirection: 'column', gap: 12}}>
+        {mode === 'clinical' && (
+          <>
+            <div style={{display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6}}>
+              <Button size="sm" variant={clinicalTab === 'lesions' ? 'default' : 'outline'} onClick={() => setClinicalTab('lesions')}>
+                Lesion Simulator
+              </Button>
+              <Button size="sm" variant={clinicalTab === 'pathways' ? 'default' : 'outline'} onClick={() => setClinicalTab('pathways')}>
+                Pathway Tracer
+              </Button>
+            </div>
+
+            {clinicalTab === 'lesions' ? (
+              <>
+                <div style={{display: 'flex', flexDirection: 'column', gap: 6}}>
+                  {LESION_CASES.map(c => (
+                    <Button
+                      key={c.id}
+                      variant={activeLesion?.id === c.id ? 'default' : 'outline'}
+                      size="sm"
+                      onClick={() => focusLesion(c)}
+                      style={{justifyContent: 'flex-start', textAlign: 'left', height: 'auto', padding: '8px 10px'}}
+                    >
+                      <span style={{fontSize: 12.5}}>{c.title}</span>
+                    </Button>
+                  ))}
+                </div>
+
+                {activeLesion && (
+                  <div className="study-surface-strong" style={{padding: 13, borderRadius: 12, display: 'flex', flexDirection: 'column', gap: 8}}>
+                    <Badge variant="secondary" style={{alignSelf: 'flex-start'}}>3D Localized</Badge>
+                    <p style={{fontSize: 12.5, lineHeight: 1.48}}>{activeLesion.presentation}</p>
+                    <div style={{padding: 10, borderRadius: 10, background: 'rgba(56,189,248,0.1)', borderLeft: '3px solid #38bdf8'}}>
+                      <div style={{fontSize: 11, fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.06em', color: '#38bdf8', marginBottom: 3}}>
+                        {activeLesion.localization}
+                      </div>
+                      <p style={{fontSize: 12.5, lineHeight: 1.48}}>{activeLesion.mechanism}</p>
+                    </div>
+                  </div>
+                )}
+              </>
+            ) : (
+              <>
+                <div style={{display: 'flex', flexWrap: 'wrap', gap: 6}}>
+                  {PATHWAYS.map(p => (
+                    <Button
+                      key={p.id}
+                      size="sm"
+                      variant={activePathway.id === p.id ? 'default' : 'outline'}
+                      onClick={() => {
+                        setActivePathway(p);
+                        setPathwayStepIdx(0);
+                      }}
+                    >
+                      {p.category}: {p.name}
+                    </Button>
+                  ))}
+                </div>
+
+                {currentPathStep && (
+                  <div className="study-surface-strong" style={{padding: 14, borderRadius: 12, display: 'flex', flexDirection: 'column', gap: 10}}>
+                    <Badge variant="secondary" style={{alignSelf: 'flex-start'}}>
+                      Station {pathwayStepIdx + 1} / {activePathway.steps.length}
+                    </Badge>
+                    <h4 style={{fontSize: 15, fontWeight: 700}}>{currentPathStep.title}</h4>
+                    <p style={{fontSize: 13, lineHeight: 1.52}}>{currentPathStep.note}</p>
+                  </div>
+                )}
+
+                <div style={{display: 'flex', justifyContent: 'space-between', gap: 8, marginTop: 'auto', paddingTop: 8}}>
+                  <Button variant="outline" disabled={pathwayStepIdx === 0} onClick={() => setPathwayStepIdx(i => Math.max(0, i - 1))}>
+                    <ChevronLeft size={16} /> Previous
+                  </Button>
+                  <Button disabled={pathwayStepIdx >= activePathway.steps.length - 1} onClick={() => setPathwayStepIdx(i => Math.min(activePathway.steps.length - 1, i + 1))}>
+                    Next <ChevronRight size={16} />
+                  </Button>
+                </div>
+              </>
+            )}
+          </>
+        )}
+
         {mode === 'lessons' && (
           <>
             <div style={{display: 'flex', flexWrap: 'wrap', gap: 6}}>
