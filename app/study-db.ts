@@ -32,6 +32,12 @@ export interface StudyDay {
   reviews: number;
 }
 
+export interface StructureNote {
+  conceptId: string;
+  text: string;
+  updatedAt: number;
+}
+
 export interface StudyStats {
   totalCards: number;
   dueCount: number;
@@ -41,7 +47,7 @@ export interface StudyStats {
 }
 
 const DB_NAME = 'human-atlas-study-v1';
-const DB_VERSION = 1;
+const DB_VERSION = 2;
 
 function openStudyDb(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
@@ -60,6 +66,9 @@ function openStudyDb(): Promise<IDBDatabase> {
       }
       if (!db.objectStoreNames.contains('activity')) {
         db.createObjectStore('activity', {keyPath: 'date'});
+      }
+      if (!db.objectStoreNames.contains('notes')) {
+        db.createObjectStore('notes', {keyPath: 'conceptId'});
       }
     };
     req.onsuccess = () => resolve(req.result);
@@ -179,6 +188,21 @@ export async function saveCardsBulk(cards: StudyCard[]): Promise<void> {
       reject(tx.error ?? new Error('Failed to save cards'));
     };
   });
+}
+
+export async function getStructureNote(conceptId: string): Promise<string> {
+  try {
+    const note = await runTx<StructureNote | undefined>('notes', 'readonly', s => s.get(conceptId));
+    return note?.text ?? '';
+  } catch {
+    return '';
+  }
+}
+
+export async function saveStructureNote(conceptId: string, text: string): Promise<void> {
+  await runTx('notes', 'readwrite', s =>
+    s.put({conceptId, text, updatedAt: Date.now()})
+  );
 }
 
 export async function recordStudyActivity(): Promise<void> {

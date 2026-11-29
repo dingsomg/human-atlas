@@ -111,6 +111,50 @@
   fill: #0f766e;
 }
 
+.dossier-card {
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: rgba(148, 163, 184, 0.1);
+  border: 1px solid rgba(148, 163, 184, 0.2);
+  margin-bottom: 10px;
+}
+
+.studio[data-theme='light'] .dossier-card {
+  background: rgba(255, 255, 255, 0.75);
+  border-color: rgba(148, 163, 184, 0.26);
+}
+
+.dossier-label {
+  font-size: 10.5px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  opacity: 0.72;
+  margin-bottom: 3px;
+}
+
+.dossier-value {
+  font-size: 12.5px;
+  line-height: 1.48;
+}
+
+.notes-area {
+  width: 100%;
+  min-height: 76px;
+  padding: 9px 10px;
+  border-radius: 10px;
+  border: 1px solid rgba(148, 163, 184, 0.28);
+  background: rgba(15, 23, 34, 0.55);
+  color: inherit;
+  font-size: 12.5px;
+  line-height: 1.45;
+  resize: vertical;
+}
+
+.studio[data-theme='light'] .notes-area {
+  background: rgba(255, 255, 255, 0.88);
+}
+
 .shortcuts-backdrop {
   position: fixed;
   inset: 0;
