@@ -10,22 +10,22 @@ import {SYSTEMS,type Atlas,type SceneState} from './anatomy';
 
 interface Props {atlas:Atlas;state:SceneState;onSelect:(id:string)=>void;onProgress:(n:number)=>void;onError:(s:string)=>void}
 
-const TISSUE_PBR:Record<string,{roughness:number;metalness:number}>={
- skeletal:{roughness:.68,metalness:.04},
- muscular:{roughness:.56,metalness:.06},
- cardiac:{roughness:.28,metalness:.12},
- arterial:{roughness:.26,metalness:.14},
- venous:{roughness:.3,metalness:.12},
- nervous:{roughness:.42,metalness:.08},
- respiratory:{roughness:.36,metalness:.08},
- digestive:{roughness:.34,metalness:.1},
- urinary:{roughness:.34,metalness:.1},
- lymphatic:{roughness:.4,metalness:.07},
- endocrine:{roughness:.36,metalness:.09},
- reproductive:{roughness:.38,metalness:.08},
- sensory:{roughness:.3,metalness:.11},
- connective:{roughness:.48,metalness:.05},
- integumentary:{roughness:.65,metalness:.02},
+const TISSUE_PBR:Record<string,{roughness:number;metalness:number;clearcoat:number;clearcoatRoughness:number;sheen:number;sheenRoughness:number}>={
+ skeletal:{roughness:.76,metalness:.02,clearcoat:.08,clearcoatRoughness:.6,sheen:.22,sheenRoughness:.7},
+ muscular:{roughness:.58,metalness:.04,clearcoat:.14,clearcoatRoughness:.45,sheen:.55,sheenRoughness:.45},
+ cardiac:{roughness:.24,metalness:.06,clearcoat:.85,clearcoatRoughness:.14,sheen:.35,sheenRoughness:.35},
+ arterial:{roughness:.26,metalness:.08,clearcoat:.74,clearcoatRoughness:.16,sheen:.28,sheenRoughness:.35},
+ venous:{roughness:.3,metalness:.07,clearcoat:.68,clearcoatRoughness:.18,sheen:.24,sheenRoughness:.4},
+ nervous:{roughness:.38,metalness:.05,clearcoat:.42,clearcoatRoughness:.28,sheen:.38,sheenRoughness:.42},
+ respiratory:{roughness:.32,metalness:.04,clearcoat:.62,clearcoatRoughness:.22,sheen:.3,sheenRoughness:.45},
+ digestive:{roughness:.28,metalness:.05,clearcoat:.78,clearcoatRoughness:.18,sheen:.28,sheenRoughness:.4},
+ urinary:{roughness:.3,metalness:.05,clearcoat:.72,clearcoatRoughness:.2,sheen:.25,sheenRoughness:.4},
+ lymphatic:{roughness:.4,metalness:.04,clearcoat:.45,clearcoatRoughness:.3,sheen:.3,sheenRoughness:.5},
+ endocrine:{roughness:.32,metalness:.05,clearcoat:.64,clearcoatRoughness:.22,sheen:.28,sheenRoughness:.42},
+ reproductive:{roughness:.36,metalness:.04,clearcoat:.52,clearcoatRoughness:.26,sheen:.26,sheenRoughness:.45},
+ sensory:{roughness:.26,metalness:.08,clearcoat:.75,clearcoatRoughness:.15,sheen:.2,sheenRoughness:.35},
+ connective:{roughness:.46,metalness:.03,clearcoat:.32,clearcoatRoughness:.38,sheen:.4,sheenRoughness:.5},
+ integumentary:{roughness:.68,metalness:.01,clearcoat:.05,clearcoatRoughness:.7,sheen:.18,sheenRoughness:.75},
 };
 
 export default function AnatomyScene({atlas,state,onSelect,onProgress,onError}:Props){
@@ -46,7 +46,7 @@ export default function AnatomyScene({atlas,state,onSelect,onProgress,onError}:P
   const abort=new AbortController();
   let renderer:T.WebGLRenderer;
   try{renderer=new T.WebGLRenderer({antialias:true,alpha:false,preserveDrawingBuffer:true,powerPreference:'high-performance'});}catch{onError('This browser could not start the 3D viewer. Please try a browser with WebGL enabled.');return;}
-  renderer.setPixelRatio(Math.min(devicePixelRatio,innerWidth<768?1.5:2));renderer.setClearColor('#0b1117');renderer.outputColorSpace=T.SRGBColorSpace;renderer.toneMapping=T.ACESFilmicToneMapping;renderer.toneMappingExposure=1.15;renderer.localClippingEnabled=true;el.appendChild(renderer.domElement);
+  renderer.setPixelRatio(Math.min(devicePixelRatio,innerWidth<768?1.5:2));renderer.setClearColor('#0b1119');renderer.outputColorSpace=T.SRGBColorSpace;renderer.toneMapping=T.ACESFilmicToneMapping;renderer.toneMappingExposure=1.18;renderer.localClippingEnabled=true;el.appendChild(renderer.domElement);
   renderer.domElement.setAttribute('aria-label','Interactive human anatomy. Drag to orbit, pinch or scroll to zoom, and tap a structure to inspect it.');
   const scene=new T.Scene(),camera=new T.PerspectiveCamera(34,1,.005,100),controls=new OrbitControls(camera,renderer.domElement);
   camera.position.set(1.4,1.05,3.6);controls.target.set(0,.85,0);controls.enableDamping=true;controls.dampingFactor=.085;controls.minDistance=.07;controls.maxDistance=40;controls.maxPolarAngle=Math.PI*.98;
@@ -93,7 +93,7 @@ export default function AnatomyScene({atlas,state,onSelect,onProgress,onError}:P
 
   const width=T.MathUtils.ceilPowerOfTwo(atlas.parts.length),data=new Float32Array(width*4),partTexture=new T.DataTexture(data,width,1,T.RGBAFormat,T.FloatType);partTexture.needsUpdate=true;
   const selectedData=new Uint8Array(width*4),selectionTexture=new T.DataTexture(selectedData,width,1);selectionTexture.needsUpdate=true;
-  const materials:T.MeshStandardMaterial[]=[],materialSystems:string[]=[],ghostUniforms:{value:number}[]=[],geometries:T.BufferGeometry[]=[],pickers:(T.Mesh|undefined)[]=[],centers=atlas.parts.map(p=>new T.Vector3().fromArray(p.bounds[0]).add(new T.Vector3().fromArray(p.bounds[1])).multiplyScalar(.5));
+  const materials:T.MeshPhysicalMaterial[]=[],materialSystems:string[]=[],ghostUniforms:{value:number}[]=[],geometries:T.BufferGeometry[]=[],pickers:(T.Mesh|undefined)[]=[],centers=atlas.parts.map(p=>new T.Vector3().fromArray(p.bounds[0]).add(new T.Vector3().fromArray(p.bounds[1])).multiplyScalar(.5));
   const offsets:T.Vector3[]=[],bounds=atlas.parts.map(p=>new T.Box3(new T.Vector3().fromArray(p.bounds[0]),new T.Vector3().fromArray(p.bounds[1])));
   let packingWidth=1,packingHeight=1;
   const markerPositions=new Float32Array(atlas.parts.length*3),markerGeometry=new T.BufferGeometry();markerGeometry.setAttribute('position',new T.BufferAttribute(markerPositions,3));
@@ -121,8 +121,22 @@ export default function AnatomyScene({atlas,state,onSelect,onProgress,onError}:P
    return best;
   };
   const materialFor=(system:string)=>{
-   const pbr=TISSUE_PBR[system]??{roughness:.5,metalness:.08};
-   const m=new T.MeshStandardMaterial({color:SYSTEMS.find(s=>s.id===system)?.color??'#aebbb8',metalness:pbr.metalness,roughness:pbr.roughness,side:T.DoubleSide,transparent:system==='integumentary',opacity:system==='integumentary'?.12:1,depthWrite:system!=='integumentary'});
+   const pbr=TISSUE_PBR[system]??{roughness:.5,metalness:.05,clearcoat:.25,clearcoatRoughness:.35,sheen:.2,sheenRoughness:.5};
+   const baseColor=SYSTEMS.find(s=>s.id===system)?.color??'#aebbb8';
+   const m=new T.MeshPhysicalMaterial({
+    color:baseColor,
+    metalness:pbr.metalness,
+    roughness:pbr.roughness,
+    clearcoat:pbr.clearcoat,
+    clearcoatRoughness:pbr.clearcoatRoughness,
+    sheen:pbr.sheen,
+    sheenRoughness:pbr.sheenRoughness,
+    sheenColor:new T.Color(baseColor).lerp(new T.Color(0xffffff),.35),
+    side:T.DoubleSide,
+    transparent:system==='integumentary',
+    opacity:system==='integumentary'?.12:1,
+    depthWrite:system!=='integumentary',
+   });
    const ghostUniform={value:0};
    ghostUniforms.push(ghostUniform);
    m.onBeforeCompile=shader=>{
@@ -327,8 +341,8 @@ export default function AnatomyScene({atlas,state,onSelect,onProgress,onError}:P
    const theme=s.theme??'dark';
    if(theme!==lastTheme){
     if(theme==='dark'){
-     renderer.setClearColor('#0b1117');
-     hemi.color.setHex(0xe2eeff);hemi.groundColor.setHex(0x1f2a37);hemi.intensity=1.05;
+     renderer.setClearColor('#0b1119');
+     hemi.color.setHex(0xe2eeff);hemi.groundColor.setHex(0x1f2a37);hemi.intensity=1.08;
      groundMat.color.setHex(0x0d151e);platformMat.color.setHex(0x15202b);ringMat.color.setHex(0x38bdf8);
     }else{
      renderer.setClearColor('#f2f3f3');
@@ -396,21 +410,36 @@ export default function AnatomyScene({atlas,state,onSelect,onProgress,onError}:P
     }
     dirty=true;
    }
-   if((s.snapshotSeq??0)!==lastSnapshotSeq){
-    lastSnapshotSeq=s.snapshotSeq??0;
+   const showMarkers=amount>=.5&&!s.isolate&&ready;markers.visible=showMarkers;
+   const showFloor=amount<.08&&!s.isolate;ground.visible=showFloor;platform.visible=showFloor;ring.visible=showFloor;innerRing.visible=showFloor;
+   if(s.rotate&&amount<.4){controls.autoRotate=true;controls.autoRotateSpeed=1.4;dirty=true;}else controls.autoRotate=false;
+   if(controls.update())dirty=true;
+   if(dirty){
     renderer.render(scene,camera);
-    try{
-     const link=document.createElement('a');
-     link.download=`human-atlas-${Date.now()}.png`;
-     link.href=renderer.domElement.toDataURL('image/png');
-     link.click();
-    }catch{}
+    renderCaliperBadge(s);
+    renderCallouts(s);
+    if((s.snapshotSeq??0)!==lastSnapshotSeq){
+     lastSnapshotSeq=s.snapshotSeq??0;
+     try{
+      const url=renderer.domElement.toDataURL('image/png');
+      const a=document.createElement('a');
+      a.href=url;
+      a.download=`human-atlas-${new Date().toISOString().slice(0,19).replace(/[:T]/g,'-')}.png`;
+      a.click();
+     }catch{}
+    }
+    if(showMarkers){
+     targets=[];const w=el.clientWidth,h=el.clientHeight;
+     atlas.parts.forEach((p,i)=>{if(data[i*4+3]<.5)return;const x=markerPositions[i*3],y=markerPositions[i*3+1],z=markerPositions[i*3+2];projected.set(x,y,z).project(camera);const sx=(projected.x+1)*w/2,sy=(1-projected.y)*h/2;
+      const b=bounds[i];let left=sx,right=sx,top=sy,bottom=sy;
+      for(let cx=0;cx<2;cx++)for(let cy=0;cy<2;cy++)for(let cz=0;cz<2;cz++){projected.set((cx?b.max.x:b.min.x)+data[i*4],(cy?b.max.y:b.min.y)+data[i*4+1],(cz?b.max.z:b.min.z)+data[i*4+2]).project(camera);const px=(projected.x+1)*w/2,py=(1-projected.y)*h/2;left=Math.min(left,px);right=Math.max(right,px);top=Math.min(top,py);bottom=Math.max(bottom,py);}
+      targets.push({index:i,x:sx,y:sy,left,right,top,bottom});
+     });
+    }else targets=[];
+    dirty=false;
    }
-   controls.enableRotate=amount<.8;controls.mouseButtons.LEFT=amount<.8?T.MOUSE.ROTATE:T.MOUSE.PAN;controls.touches.ONE=amount<.8?T.TOUCH.ROTATE:T.TOUCH.PAN;ground.visible=platform.visible=ring.visible=innerRing.visible=amount<.5&&!s.isolate;markers.visible=amount>.75;controls.autoRotate=s.rotate&&!s.isolate&&amount<.4;controls.autoRotateSpeed=.65;controls.update();if(controls.autoRotate)dirty=true;
-   if(dirty){renderer.render(scene,camera);renderCallouts(s);renderCaliperBadge(s);targets=[];if(amount>.45){const hasSolid=atlas.parts.some((p,i)=>p.system!=='integumentary'&&data[i*4+3]>.5);atlas.parts.forEach((p,i)=>{if(data[i*4+3]<.5||(hasSolid&&p.system==='integumentary'))return;let left=Infinity,right=-Infinity,top=Infinity,bottom=-Infinity;for(let corner=0;corner<8;corner++){projected.set(p.bounds[(corner&1)?1:0][0]+data[i*4],p.bounds[(corner&2)?1:0][1]+data[i*4+1],p.bounds[(corner&4)?1:0][2]+data[i*4+2]).project(camera);const x=(projected.x+1)*el.clientWidth/2,y=(1-projected.y)*el.clientHeight/2;left=Math.min(left,x);right=Math.max(right,x);top=Math.min(top,y);bottom=Math.max(bottom,y);}projected.copy(centers[i]).add(new T.Vector3(data[i*4],data[i*4+1],data[i*4+2])).project(camera);if(projected.z<-1||projected.z>1)return;targets.push({index:i,x:(projected.x+1)*el.clientWidth/2,y:(1-projected.y)*el.clientHeight/2,left,right,top,bottom});});}dirty=false;}
   };animate();
-  const contextLost=(e:Event)=>{e.preventDefault();onError('The 3D session was paused by your device. Reload to continue.');};renderer.domElement.addEventListener('webglcontextlost',contextLost);
-  return()=>{disposed=true;abort.abort();cancelAnimationFrame(frame);observer.disconnect();controls.dispose();geometries.forEach(g=>g.dispose());materials.forEach(m=>m.dispose());scene.traverse(o=>{if(o instanceof T.Mesh&&!geometries.includes(o.geometry)){o.geometry.dispose();const ms=Array.isArray(o.material)?o.material:[o.material];ms.forEach(m=>m.dispose());}});pinGeo.dispose();pinMat.dispose();caliperLineGeo.dispose();caliperLineMat.dispose();env.dispose();partTexture.dispose();selectionTexture.dispose();markerGeometry.dispose();markerMaterial.dispose();hover.remove();caliperBadge.remove();calloutOverlay.remove();renderer.dispose();renderer.domElement.remove();};
+  return ()=>{disposed=true;abort.abort();cancelAnimationFrame(frame);observer.disconnect();controls.dispose();renderer.domElement.removeEventListener('pointerdown',down);renderer.domElement.removeEventListener('pointermove',move);renderer.domElement.removeEventListener('pointerup',up);renderer.domElement.removeEventListener('pointercancel',cancel);hover.remove();caliperBadge.remove();calloutOverlay.remove();geometries.forEach(g=>g.dispose());materials.forEach(m=>m.dispose());partTexture.dispose();selectionTexture.dispose();markerGeometry.dispose();markerMaterial.dispose();pinGeo.dispose();pinMat.dispose();caliperLineGeo.dispose();caliperLineMat.dispose();env.dispose();renderer.dispose();renderer.domElement.remove();};
  },[atlas]);
  return <div className="scene" ref={host}/>;
 }
