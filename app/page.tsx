@@ -88,7 +88,7 @@ export default function Home(){
  };
 
  const hideSelected=()=>{
-  if(state.selected.length===0)return;
+  if(state.selected.length===0||concealNames)return;
   const toHide=state.selected;
   setHideHistory(h=>[...h,toHide]);
   setState(s=>({...s,hiddenIds:[...(s.hiddenIds??[]),...toHide],selected:[],isolate:false}));
@@ -237,12 +237,12 @@ export default function Home(){
    else if(e.key==='t'||e.key==='T'){toggleTheme();}
    else if(e.key==='h'||e.key==='H'){hideSelected();}
    else if(e.key==='z'||e.key==='Z'){undoHide();}
-   else if(e.key==='i'||e.key==='I'){setState(s=>s.selected.length>0?{...s,isolate:!s.isolate,explode:0}:s);}
+   else if(e.key==='i'||e.key==='I'){if(!concealNames)setState(s=>s.selected.length>0?{...s,isolate:!s.isolate,explode:0}:s);}
    else if(e.key==='Escape'){setPanel(null);setShortcutsOpen(false);exitStudy();setState(s=>({...s,measureMode:false}));}
   };
   window.addEventListener('keydown',key);
   return()=>window.removeEventListener('keydown',key);
- },[state.selected,studyMode,state.visible,state.hiddenIds,state.view]);
+ },[state.selected,studyMode,state.visible,state.hiddenIds,state.view,concealNames]);
 
  const clipping=state.clipping??DEFAULT_CLIPPING;
  const clipActive=clipping.sagittal!==null||clipping.coronal!==null||clipping.transverse!==null;

@@ -324,7 +324,14 @@ export default function StudyPanel({
     if (mode !== 'quiz' || quizDone || !q) return;
     onFocus(
       quizType === 'pin-drop'
-        ? {...WHOLE_BODY, visible: [q.system], view: 'front'}
+        ? {
+            // Isolating the whole system zooms to it, so small ones like the eyes are big enough to click.
+            ...WHOLE_BODY,
+            selected: atlas.parts.filter(p => p.system === q.system).map(p => p.id),
+            visible: [q.system],
+            isolate: true,
+            view: 'front',
+          }
         : showInContext(atlas, q.concept.elements, q.system)
     );
   }, [mode, questions, qIdx, quizDone]);
@@ -991,6 +998,7 @@ export default function StudyPanel({
                     <>
                       <div style={{fontSize: 13, opacity: 0.82}}>Click this structure directly on the 3D body:</div>
                       <div style={{fontSize: 17, fontWeight: 700}}>{capitalise(currentQuestion.concept.name)}</div>
+                      <div style={{fontSize: 13, opacity: 0.82}}>Drag to turn the body. Scroll or pinch to zoom in.</div>
                     </>
                   ) : (
                     <>

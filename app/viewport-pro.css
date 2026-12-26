@@ -359,7 +359,7 @@
 button.callout-pill {
   position: absolute;
   pointer-events: auto;
-  max-width: 158px;
+  max-width: min(240px, 42vw);
   padding: 3px 9px;
   border-radius: 999px;
   font-size: 12px;
