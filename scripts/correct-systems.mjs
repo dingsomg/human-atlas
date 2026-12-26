@@ -8,7 +8,7 @@ const RULES={
  nervous:/^((third|fourth|lateral) ventricle|interventricular foramen|choroid plexus of cerebral hemisphere)$/,
  connective:/^(iliotibial tract|flexor retinaculum of (left|right) wrist)$/,
  skeletal:/^(lacrimal bone|inferior nasal concha)$/,
- digestive:/^gingiva of (upper|lower) jaw$/,
+ digestive:/^(gingiva of (upper|lower) jaw|hepatovenous segment [ivx]+)$/,
 };
 const raw=readFileSync(file,'utf8'),atlas=JSON.parse(raw);
 let changed=0;
