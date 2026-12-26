@@ -1,4 +1,4 @@
-import {useEffect, useMemo, useRef, useState} from 'react';
+import {useEffect, useLayoutEffect, useMemo, useRef, useState} from 'react';
 import {Check, ChevronRight, Clock, MousePointerClick, Play, Search, Tag, Timer, Trophy, X, type LucideIcon} from 'lucide-react';
 import {Button} from '@/components/ui/button';
 import {SYSTEMS, type Atlas, type QuizFocus, type QuizMarks} from './anatomy';
@@ -269,6 +269,14 @@ function SetupHeading({title, note}: {title: string; note?: string}) {
   );
 }
 
+const calmMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+/** Keeps anything scrolled into view clear of the floating Start bar, with room to spare when the bar is about to grow. */
+const clearStartBar = (bar: HTMLElement | null, room = 0) => {
+  const body = bar?.closest<HTMLElement>('.study-body');
+  if (bar && body) body.style.scrollPaddingBottom = `${bar.offsetHeight + 12 + room}px`;
+};
+
 function PickSearch({exam}: {exam: Exam}) {
   const {items, picks, setPicks} = exam;
   const [term, setTerm] = useState('');
@@ -282,9 +290,43 @@ function PickSearch({exam}: {exam: Exam}) {
       .slice(0, 6);
   }, [items, picks, text]);
   const full = picks.length >= MAX_PICKS;
+  const input = useRef<HTMLInputElement>(null);
+  const results = useRef<HTMLDivElement>(null);
+  const none = useRef<HTMLParagraphElement>(null);
+
+  // Matches open below the box, so bring them up clear of the Start bar. On a short screen they don't all fit, and then
+  // the box stays in view and the matches show as far as there is room.
+  useEffect(() => {
+    const list = results.current ?? none.current;
+    const box = input.current;
+    const body = box?.closest<HTMLElement>('.study-body');
+    if (!list || !box || !body) return;
+    list.scrollIntoView({block: 'nearest', behavior: 'instant'});
+    const room = box.getBoundingClientRect().top - body.getBoundingClientRect().top - 6;
+    if (room < 0) body.scrollBy({top: room, behavior: 'instant'});
+  }, [found, text]);
+
+  /** Adds a structure and leaves the box in view, ready for the next name. */
+  const pick = (key: string) => {
+    setPicks([...picks, key]);
+    setTerm('');
+    requestAnimationFrame(() => {
+      input.current?.scrollIntoView({block: 'nearest'});
+      if (window.matchMedia('(pointer: fine)').matches) input.current?.focus({preventScroll: true});
+    });
+  };
 
   return (
-    <details className="exam-exact" open={picks.length > 0 || undefined}>
+    <details
+      className="exam-exact"
+      open={picks.length > 0 || undefined}
+      onToggle={e => {
+        // Opened by hand with nothing chosen yet: show the box, and with a mouse go straight to typing.
+        if (!e.currentTarget.open || picks.length > 0) return;
+        if (window.matchMedia('(pointer: fine)').matches) input.current?.focus();
+        else input.current?.scrollIntoView({block: 'nearest'});
+      }}
+    >
       <summary>
         <Search size={14} /> Or choose exact structures
       </summary>
@@ -301,6 +343,7 @@ function PickSearch({exam}: {exam: Exam}) {
         </div>
       )}
       <input
+        ref={input}
         className="study-select"
         type="search"
         value={term}
@@ -310,16 +353,13 @@ function PickSearch({exam}: {exam: Exam}) {
         aria-label="Search for a structure to test"
       />
       {!full && found.length > 0 && (
-        <div className="exam-found">
+        <div className="exam-found" ref={results}>
           {found.map(i => (
             <Button
               key={i.key}
               variant="ghost"
               className="study-wrap"
-              onClick={() => {
-                setPicks([...picks, i.key]);
-                setTerm('');
-              }}
+              onClick={() => pick(i.key)}
             >
               <span>{capitalise(i.name)}</span>
               <small>{topicName(i.topics[0])}</small>
@@ -327,7 +367,7 @@ function PickSearch({exam}: {exam: Exam}) {
           ))}
         </div>
       )}
-      {text.length > 1 && !full && found.length === 0 && <p className="exam-note">Nothing matches “{term.trim()}”.</p>}
+      {text.length > 1 && !full && found.length === 0 && <p className="exam-note" ref={none}>Nothing matches “{term.trim()}”.</p>}
     </details>
   );
 }
@@ -342,18 +382,78 @@ export function ExamSetup({exam, history, onShow}: {exam: Exam; history: QuizAtt
   const score = outcomes.filter(o => o.right).length;
   const first = outcomes.filter(o => o.first).length;
   const picked = SECTIONS.filter(s => chosen[s.id]);
+  const bar = useRef<HTMLDivElement>(null);
+  const topicBoxes = useRef<Record<string, HTMLDivElement | null>>({});
+  const opened = useRef('');
+  /** The topic chip just ticked, and how tall the Start bar was before that. */
+  const used = useRef<HTMLElement | null>(null);
+  const barHeight = useRef(0);
+
+  // The Start bar floats over the list, so anything scrolled into view has to stop above it.
+  useEffect(() => {
+    const el = bar.current;
+    const body = el?.closest<HTMLElement>('.study-body');
+    if (!el || !body) return;
+    const watch = new ResizeObserver(() => clearStartBar(el));
+    watch.observe(el);
+    clearStartBar(el);
+    return () => {
+      watch.disconnect();
+      body.style.scrollPaddingBottom = '';
+    };
+  }, []);
+
+  // If the bar still grows over the topics just used, the list moves up by as much, but never so far that the chip
+  // just ticked leaves through the top.
+  useLayoutEffect(() => {
+    const el = bar.current;
+    const body = el?.closest<HTMLElement>('.study-body');
+    const chip = used.current;
+    used.current = null;
+    if (!el || !body) return;
+    const grew = el.offsetHeight - barHeight.current;
+    barHeight.current = el.offsetHeight;
+    const box = chip?.closest('.exam-topics');
+    if (!chip || !box || grew <= 0) return;
+    const covered = box.getBoundingClientRect().bottom + 12 - el.getBoundingClientRect().top;
+    const spare = chip.getBoundingClientRect().top - body.getBoundingClientRect().top - 8;
+    const move = Math.min(covered, grew, spare);
+    if (move > 0) body.scrollBy({top: move, behavior: calmMotion() ? 'auto' : 'smooth'});
+  });
+
+  // A section's topics open below the grid, often under the fold.
+  useEffect(() => {
+    const box = topicBoxes.current[opened.current];
+    opened.current = '';
+    if (!box) return;
+    // Choosing a section can add a line to the Start bar, and its resize callback runs after this. Ticking a topic next
+    // can add a note and another line, so the topics stop that much higher and nothing has to move under the pointer.
+    clearStartBar(bar.current, 64);
+    box.scrollIntoView({block: 'nearest', behavior: calmMotion() ? 'auto' : 'smooth'});
+    // The extra room is for this one move only. Where it ends was settled by the call above.
+    clearStartBar(bar.current);
+  }, [chosen]);
 
   const toggleSection = (id: string) => {
     const rest = {...chosen};
     if (rest[id]) delete rest[id];
-    else rest[id] = [];
+    else {
+      rest[id] = [];
+      opened.current = id;
+    }
     setChosen(rest);
   };
-  const toggleTopic = (section: (typeof SECTIONS)[number], id: string) => {
+  const toggleTopic = (section: (typeof SECTIONS)[number], id: string, chip: HTMLElement) => {
     const now = chosen[section.id];
     const ticked = now.includes(id) ? now.filter(t => t !== id) : [...now, id];
+    used.current = chip;
     // Ticking every topic is the same as asking for the whole section.
     setChosen({...chosen, [section.id]: ticked.length === section.topics.length ? [] : ticked});
+  };
+
+  const wholeSection = (id: string, chip: HTMLElement) => {
+    used.current = chip;
+    setChosen({...chosen, [id]: []});
   };
 
   return (
@@ -426,14 +526,20 @@ export function ExamSetup({exam, history, onShow}: {exam: Exam; history: QuizAtt
               ))}
             </div>
             {picked.map(s => (
-              <div key={s.id} className="exam-topics">
+              <div
+                key={s.id}
+                className="exam-topics"
+                ref={el => {
+                  topicBoxes.current[s.id] = el;
+                }}
+              >
                 <span>{s.name}</span>
                 <div className="exam-chips">
-                  <Button size="sm" variant="outline" className={`exam-chip ${chosen[s.id].length === 0 ? 'is-on' : ''}`} aria-pressed={chosen[s.id].length === 0} onClick={() => setChosen({...chosen, [s.id]: []})}>
+                  <Button size="sm" variant="outline" className={`exam-chip ${chosen[s.id].length === 0 ? 'is-on' : ''}`} aria-pressed={chosen[s.id].length === 0} onClick={e => wholeSection(s.id, e.currentTarget)}>
                     All
                   </Button>
                   {s.topics.map(t => (
-                    <Button key={t.id} size="sm" variant="outline" className={`exam-chip ${chosen[s.id].includes(t.id) ? 'is-on' : ''}`} aria-pressed={chosen[s.id].includes(t.id)} onClick={() => toggleTopic(s, t.id)}>
+                    <Button key={t.id} size="sm" variant="outline" className={`exam-chip ${chosen[s.id].includes(t.id) ? 'is-on' : ''}`} aria-pressed={chosen[s.id].includes(t.id)} onClick={e => toggleTopic(s, t.id, e.currentTarget)}>
                       {t.name}
                     </Button>
                   ))}
@@ -463,7 +569,7 @@ export function ExamSetup({exam, history, onShow}: {exam: Exam; history: QuizAtt
         </section>
       )}
 
-      <div className="exam-start">
+      <div className="exam-start" ref={bar}>
         {!exact && atLevel < total && (
           <p className="exam-note">
             {atLevel === 0 ? 'There are no' : `Only ${atLevel}`} {level} structures here, so {level === 'easy' ? 'harder' : level === 'hard' ? 'easier' : 'other'} ones make up the rest.

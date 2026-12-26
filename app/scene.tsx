@@ -45,7 +45,7 @@ export default function AnatomyScene({atlas,state,onSelect,onQuizView,onProgress
 
   const abort=new AbortController();
   let renderer:T.WebGLRenderer;
-  try{renderer=new T.WebGLRenderer({antialias:true,alpha:false,preserveDrawingBuffer:true,powerPreference:'high-performance'});}catch{onError('This browser could not start the 3D viewer. Please try a browser with WebGL enabled.');return;}
+  try{renderer=new T.WebGLRenderer({antialias:true,alpha:false,stencil:true,preserveDrawingBuffer:true,powerPreference:'high-performance'});}catch{onError('This browser could not start the 3D viewer. Please try a browser with WebGL enabled.');return;}
   renderer.setPixelRatio(Math.min(devicePixelRatio,innerWidth<768?1.5:2));renderer.setClearColor('#0b1119');renderer.outputColorSpace=T.SRGBColorSpace;renderer.toneMapping=T.ACESFilmicToneMapping;renderer.toneMappingExposure=1.18;renderer.localClippingEnabled=true;el.appendChild(renderer.domElement);
   renderer.domElement.setAttribute('aria-label','Interactive human anatomy. Drag to orbit, pinch or scroll to zoom, and tap a structure to inspect it.');
   const scene=new T.Scene(),camera=new T.PerspectiveCamera(34,1,.005,100),controls=new OrbitControls(camera,renderer.domElement);
@@ -187,6 +187,45 @@ export default function AnatomyScene({atlas,state,onSelect,onQuizView,onProgress
   };
   // The structure asked about in a naming question glows in a colour no tissue has. It is set with the theme.
   const askColor={value:new T.Color()},askGlow={value:0};
+  /**
+   * The structure asked about, and the answer once it is shown, also get an outline drawn over everything else. A
+   * nerve two pixels wide, or one lying behind the ribs, is otherwise easy to miss. The stencil keeps every pixel to
+   * a single layer: the mask marks the shape, the ring fills only around it and the fill tints only inside it, lightly,
+   * so the shading that gives the structure its form still shows.
+   */
+  const outlineView={value:new T.Vector2(1,1)},outlineGrow={value:2.6};
+  const outlineTint={ask:{value:new T.Color()},right:{value:new T.Color()}};
+  const outlineMaterial=(pass:'mask'|'ring'|'fill',kind:'ask'|'right')=>new T.ShaderMaterial({
+   uniforms:{tint:outlineTint[kind],strength:{value:pass==='ring'?.95:.16},viewport:outlineView,grow:outlineGrow},
+   defines:pass==='ring'?{RING:''}:{},
+   vertexShader:'#include <clipping_planes_pars_vertex>\n#ifdef RING\nattribute vec2 shift; uniform vec2 viewport; uniform float grow;\n#endif\nvoid main() {\n vec4 mvPosition = modelViewMatrix * vec4(position, 1.0);\n #include <clipping_planes_vertex>\n gl_Position = projectionMatrix * mvPosition;\n #ifdef RING\n gl_Position.xy += shift * grow * 2.0 / viewport * gl_Position.w;\n #endif\n}',
+   fragmentShader:'uniform vec3 tint; uniform float strength;\n#include <clipping_planes_pars_fragment>\nvoid main() {\n #include <clipping_planes_fragment>\n gl_FragColor = vec4(tint, strength);\n}',
+   side:T.DoubleSide,transparent:true,depthTest:false,depthWrite:false,colorWrite:pass!=='mask',clipping:true,toneMapped:false,
+   stencilWrite:true,stencilFunc:pass==='mask'?T.AlwaysStencilFunc:T.EqualStencilFunc,stencilRef:pass==='ring'?0:2,stencilZPass:pass==='mask'?T.ReplaceStencilOp:T.IncrementStencilOp,
+  });
+  const outlineMats={mask:outlineMaterial('mask','ask'),ask:{ring:outlineMaterial('ring','ask'),fill:outlineMaterial('fill','ask')},right:{ring:outlineMaterial('ring','right'),fill:outlineMaterial('fill','right')}};
+  // Sixteen copies nudged around two circles widen the shape by the same number of pixels whatever its normals are like.
+  const outlineShift=new T.InstancedBufferAttribute(new Float32Array(Array.from({length:16},(_,k)=>{const angle=k*Math.PI/4+(k<8?0:Math.PI/8),reach=k<8?1:.5;return [Math.cos(angle)*reach,Math.sin(angle)*reach];}).flat()),2);
+  const outlines:{group:T.Group;part:number}[]=[];let outlineKey='';
+  // Every outline shares buffers with the others, so they are always thrown away and rebuilt together.
+  const clearOutlines=()=>{outlines.splice(0).forEach(o=>{scene.remove(o.group);o.group.children.forEach(m=>(m as T.Mesh).geometry.dispose());});outlineKey='';};
+  const syncOutlines=(wanted:[number,'ask'|'right'][])=>{
+   // Past this many pieces an outline stops pointing at something and becomes clutter.
+   const list=wanted.length>60?[]:wanted,key=list.map(([part,kind])=>`${part}${kind[0]}`).join(',');
+   if(key!==outlineKey){
+    clearOutlines();outlineKey=key;
+    list.forEach(([part,kind])=>{
+     const source=pickers[part]?.geometry;if(!source)return;
+     const plain=new T.BufferGeometry(),ring=new T.InstancedBufferGeometry();
+     [plain,ring].forEach(g=>{g.setAttribute('position',source.getAttribute('position'));g.setIndex(source.getIndex());});
+     ring.setAttribute('shift',outlineShift);ring.instanceCount=16;
+     const group=new T.Group();
+     ([[outlineMats.mask,plain],[outlineMats[kind].ring,ring],[outlineMats[kind].fill,plain]] as const).forEach(([material,geometry],order)=>{const mesh=new T.Mesh(geometry,material);mesh.renderOrder=30+order;mesh.frustumCulled=false;group.add(mesh);});
+     scene.add(group);outlines.push({group,part});
+    });
+   }
+   outlines.forEach(o=>{o.group.position.set(data[o.part*4],data[o.part*4+1],data[o.part*4+2]);});
+  };
   /**
    * Solid pieces are drawn first and write depth, so they shade correctly. Faded pieces of the same system are
    * drawn afterwards by a second mesh. The skin is always see-through and keeps a single pass.
@@ -382,7 +421,7 @@ export default function AnatomyScene({atlas,state,onSelect,onQuizView,onProgress
     mark.style.left=`${atRight?area.right:area.left}px`;mark.style.top=`${area.bottom}px`;mark.style.transform=`translate(${atRight?'-100%':'0'},-100%)`;
    });
   };
-  const resize=()=>{layoutKey='';lastState=null;renderer.setPixelRatio(Math.min(devicePixelRatio,el.clientWidth<768||el.clientHeight<600?1.5:2));camera.aspect=el.clientWidth/el.clientHeight;camera.updateProjectionMatrix();renderer.setSize(el.clientWidth,el.clientHeight);if(!latest.current.quiz)reframe(latest.current.view,amount,true);dirty=true;};const observer=new ResizeObserver(resize);observer.observe(el);
+  const resize=()=>{layoutKey='';lastState=null;renderer.setPixelRatio(Math.min(devicePixelRatio,el.clientWidth<768||el.clientHeight<600?1.5:2));camera.aspect=el.clientWidth/el.clientHeight;camera.updateProjectionMatrix();renderer.setSize(el.clientWidth,el.clientHeight);renderer.getDrawingBufferSize(outlineView.value);outlineGrow.value=2.6*renderer.getPixelRatio();if(!latest.current.quiz)reframe(latest.current.view,amount,true);dirty=true;};const observer=new ResizeObserver(resize);observer.observe(el);
   const raycaster=new T.Raycaster(),pointer=new T.Vector2(),tap=new PointerTap(),worldBox=new T.Box3(),hitPoint=new T.Vector3();
 
   const pickHit=(clientX:number,clientY:number):{index:number;point:T.Vector3|null}=>{
@@ -563,19 +602,19 @@ export default function AnatomyScene({atlas,state,onSelect,onQuizView,onProgress
      renderer.setClearColor('#0b1119');
      hemi.color.setHex(0xe2eeff);hemi.groundColor.setHex(0x1f2a37);hemi.intensity=1.08;
      groundMat.color.setHex(0x0d151e);platformMat.color.setHex(0x15202b);ringMat.color.setHex(0x38bdf8);
-     askColor.value.setRGB(.02,.62,1);askGlow.value=.42;
+     askColor.value.setRGB(.02,.62,1);askGlow.value=.42;outlineTint.ask.value.setRGB(.15,.81,1);outlineTint.right.value.setRGB(.2,.86,.47);
     }else{
      renderer.setClearColor('#f2f3f3');
      hemi.color.setHex(0xffffff);hemi.groundColor.setHex(0xa7acb2);hemi.intensity=1.05;
      groundMat.color.setHex(0xd5d9dc);platformMat.color.setHex(0xeeeeec);ringMat.color.setHex(0x8c969f);
-     askColor.value.setRGB(0,.2,.9);askGlow.value=.18;
+     askColor.value.setRGB(0,.2,.9);askGlow.value=.18;outlineTint.ask.value.setRGB(0,.42,.95);outlineTint.right.value.setRGB(.03,.5,.2);
     }
     lastTheme=theme;dirty=true;
    }
    if(!s.measureMode&&caliperPts.length>0){
     caliperPts.length=0;pinA.visible=false;pinB.visible=false;caliperLine.visible=false;caliperBadge.hidden=true;dirty=true;
    }
-   const changed=lastState?.visible!==s.visible||lastState?.selected!==s.selected||lastState?.isolate!==s.isolate||lastState?.hiddenIds!==s.hiddenIds||lastState?.showLabels!==s.showLabels||lastState?.concealNames!==s.concealNames||lastState?.quiz!==s.quiz||lastState?.marks!==s.marks;
+   const changed=lastState?.visible!==s.visible||lastState?.selected!==s.selected||lastState?.isolate!==s.isolate||lastState?.ghost!==s.ghost||lastState?.hiddenIds!==s.hiddenIds||lastState?.showLabels!==s.showLabels||lastState?.concealNames!==s.concealNames||lastState?.quiz!==s.quiz||lastState?.marks!==s.marks;
    const moving=Math.abs(amount-s.explode)>.0001;
    const quiz=s.quiz??null;
    let replanned=false;
@@ -593,7 +632,7 @@ export default function AnatomyScene({atlas,state,onSelect,onQuizView,onProgress
    if(moving){amount=T.MathUtils.damp(amount,s.explode,8,dt);dirty=true;}
    if(changed||replanned||moving||lastExtent<0){
     const visible=new Set(s.visible),selection=new Set(s.selected),hidden=new Set(s.hiddenIds??[]),right=new Set(s.marks?.right),wrong=new Set(s.marks?.wrong);
-    const faded=quiz?Boolean(s.marks?.reveal)||quizFaded:Boolean(s.ghost)&&s.selected.length>0&&!s.isolate,solidSystems=new Set<string>(),fadedSystems=new Set<string>();
+    const faded=quiz?Boolean(s.marks?.reveal)||quizFaded:Boolean(s.ghost)&&s.selected.length>0&&!s.isolate,solidSystems=new Set<string>(),fadedSystems=new Set<string>(),outlined:[number,'ask'|'right'][]=[];
     const visibleParts=atlas.parts.filter(p=>!hidden.has(p.id)&&(s.isolate?selection.has(p.id):visible.has(p.system)||selection.has(p.id)));
     const nextLayoutKey=visibleParts.map(p=>p.id).join(',')+':'+camera.aspect.toFixed(3);
     if(nextLayoutKey!==layoutKey){const layout=createExplosionLayout(visibleParts,camera.aspect);packingWidth=layout.width;packingHeight=layout.height;atlas.parts.forEach((p,i)=>{const cell=layout.cells.get(p.id);offsets[i]=cell?new T.Vector3(cell.x,cell.y+.85,0):centers[i].clone();});layoutKey=nextLayoutKey;if(amount>.05&&!s.isolate)reframe(s.view,Math.max(0,(amount-.3)/.7),true);}
@@ -605,9 +644,11 @@ export default function AnatomyScene({atlas,state,onSelect,onQuizView,onProgress
      const bone=backdrop.has(i),marked=right.has(p.id)||wrong.has(p.id);
      const isShown=!hidden.has(p.id)&&(bone||marked||!lifted.has(i)&&(s.isolate?selected:visible.has(p.system)||selected));
      const mark=right.has(p.id)?3:wrong.has(p.id)?2:quiz?(!quiz.find&&answer.has(i)?4:0):selected&&!s.isolate?1:0;
-     // Bones behind a naming question are fainter, so a thin highlighted structure is not lost against them.
-     const opacity=mark?0:bone?(faded?.1:quiz&&!quiz.find?.2:.26):faded?.13:0;
+     // Bones behind a naming question are fainter, so a thin highlighted structure is not lost against them. When they
+     // are there to show where a covered structure lies, its neighbours step back, or the layers add up to a haze.
+     const opacity=mark?0:bone?(faded?.1:quiz&&!quiz.find?.2:.26):faded?(quiz&&!quiz.find&&backdrop.size?.07:.13):0;
      if(isShown)(opacity?fadedSystems:solidSystems).add(p.system);
+     if(isShown&&mark>=3)outlined.push([i,mark===4?'ask':'right']);
      data.set([dx,dy,dz,isShown?1:0],i*4);selectedData[i*4]=Math.round(mark*63.75);selectedData[i*4+2]=Math.round(opacity*255);
      markerPositions.set(isShown?[c.x+dx,c.y+dy,c.z+dz]:[10000,10000,10000],i*3);const mesh=pickers[i];if(mesh){mesh.position.set(dx,dy,dz);mesh.updateMatrix();mesh.updateMatrixWorld(true);}
     });
@@ -617,6 +658,7 @@ export default function AnatomyScene({atlas,state,onSelect,onQuizView,onProgress
      list.solid.forEach(m=>{m.visible=anySolid||(anyFaded&&list.faded.length===0);});
      list.faded.forEach(m=>{m.visible=anyFaded;});
     });
+    syncOutlines(outlined);
     partTexture.needsUpdate=true;selectionTexture.needsUpdate=true;markerGeometry.attributes.position.needsUpdate=true;lastState=s;lastExtent=amount;dirty=true;
    }
    const pathwayKey=amount.toFixed(3);
@@ -695,7 +737,7 @@ export default function AnatomyScene({atlas,state,onSelect,onQuizView,onProgress
    if(dirty){renderer.render(scene,camera);renderCallouts(s);renderCaliperBadge(s);renderSideMarks(s);targets=[];if(amount>.45){const hasSolid=atlas.parts.some((p,i)=>p.system!=='integumentary'&&data[i*4+3]>.5);atlas.parts.forEach((p,i)=>{if(data[i*4+3]<.5||(hasSolid&&p.system==='integumentary'))return;let left=Infinity,right=-Infinity,top=Infinity,bottom=-Infinity;for(let corner=0;corner<8;corner++){projected.set(p.bounds[(corner&1)?1:0][0]+data[i*4],p.bounds[(corner&2)?1:0][1]+data[i*4+1],p.bounds[(corner&4)?1:0][2]+data[i*4+2]).project(camera);const x=(projected.x+1)*el.clientWidth/2,y=(1-projected.y)*el.clientHeight/2;left=Math.min(left,x);right=Math.max(right,x);top=Math.min(top,y);bottom=Math.max(bottom,y);}projected.copy(centers[i]).add(new T.Vector3(data[i*4],data[i*4+1],data[i*4+2])).project(camera);if(projected.z<-1||projected.z>1)return;targets.push({index:i,x:(projected.x+1)*el.clientWidth/2,y:(1-projected.y)*el.clientHeight/2,left,right,top,bottom});});}dirty=false;}
   };animate();
   const contextLost=(e:Event)=>{e.preventDefault();onError('The 3D session was paused by your device. Reload to continue.');};renderer.domElement.addEventListener('webglcontextlost',contextLost);
-  return()=>{disposed=true;abort.abort();cancelAnimationFrame(frame);observer.disconnect();controls.dispose();clearPathway();pathwayBeadGeo.dispose();pathwayBeadMat.dispose();pathwayStationGeo.dispose();lesionCoreGeo.dispose();lesionCoreMat.dispose();lesionHaloGeo.dispose();lesionHaloMat1.dispose();lesionHaloMat2.dispose();geometries.forEach(g=>g.dispose());materials.forEach(m=>m.dispose());scene.traverse(o=>{if(o instanceof T.Mesh&&!geometries.includes(o.geometry)){o.geometry.dispose();const ms=Array.isArray(o.material)?o.material:[o.material];ms.forEach(m=>m.dispose());}});pickMaterial.dispose();sideMarks.forEach(m=>m.remove());pinGeo.dispose();pinMat.dispose();caliperLineGeo.dispose();caliperLineMat.dispose();env.dispose();partTexture.dispose();selectionTexture.dispose();markerGeometry.dispose();markerMaterial.dispose();hover.remove();caliperBadge.remove();calloutOverlay.remove();renderer.dispose();renderer.domElement.remove();};
+  return()=>{disposed=true;abort.abort();cancelAnimationFrame(frame);observer.disconnect();controls.dispose();clearPathway();pathwayBeadGeo.dispose();pathwayBeadMat.dispose();pathwayStationGeo.dispose();lesionCoreGeo.dispose();lesionCoreMat.dispose();lesionHaloGeo.dispose();lesionHaloMat1.dispose();lesionHaloMat2.dispose();clearOutlines();[outlineMats.mask,outlineMats.ask.ring,outlineMats.ask.fill,outlineMats.right.ring,outlineMats.right.fill].forEach(m=>m.dispose());geometries.forEach(g=>g.dispose());materials.forEach(m=>m.dispose());scene.traverse(o=>{if(o instanceof T.Mesh&&!geometries.includes(o.geometry)){o.geometry.dispose();const ms=Array.isArray(o.material)?o.material:[o.material];ms.forEach(m=>m.dispose());}});pickMaterial.dispose();sideMarks.forEach(m=>m.remove());pinGeo.dispose();pinMat.dispose();caliperLineGeo.dispose();caliperLineMat.dispose();env.dispose();partTexture.dispose();selectionTexture.dispose();markerGeometry.dispose();markerMaterial.dispose();hover.remove();caliperBadge.remove();calloutOverlay.remove();renderer.dispose();renderer.domElement.remove();};
  },[atlas]);
  return <div className="scene" ref={host}/>;
 }

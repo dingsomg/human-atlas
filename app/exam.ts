@@ -162,7 +162,7 @@ function classify(name: string, system: SystemId, c: number[]): string[] {
       if (/spinal cord|corticospinal|spinothalamic|spinocerebellar|rubrospinal|tectospinal|vestibulospinal|reticulospinal|posterolateral tract|fasciculus|roots of spinal|spinal ganglia|cauda equina/.test(name)) return ['neuro/cord'];
       if (/gyrus|gyri|lobule|\blobe\b|^insula$|white matter of cerebral/.test(name)) return ['neuro/cortex'];
       if (/ventric|aqueduct|choroid plexus|falx|tentorium|dura mater/.test(name)) return ['neuro/ventricles'];
-      if (/caudate nucleus|septal nuclei|putamen|pallidus|capsule|amygdala|hippocamp|fornix|commissure|callosum|habenula|mammillary|geniculate|septum|stria |lamina terminalis|tuber cinereum|thalam|interpeduncular/.test(name)) return ['neuro/deep'];
+      if (/caudate nucleus|putamen|pallidus|capsule|amygdala|hippocamp|fornix|commissure|callosum|habenula|mammillary|geniculate|septum|stria |lamina terminalis|tuber cinereum|thalam|interpeduncular/.test(name)) return ['neuro/deep'];
       if (/nucleus|nuclei/.test(name)) return ['neuro/nuclei'];
       if (/midbrain|^pons$|medulla oblongata|cerebellum|colliculus/.test(name)) return ['neuro/stem'];
       return ['neuro/cranial'];
@@ -209,8 +209,8 @@ function classify(name: string, system: SystemId, c: number[]): string[] {
   }
 }
 
-/** Catalogue artefacts: groupings, duplicates of a whole organ, or pieces whose position does not match their name. */
-const SKIP = /calcaneal branches|dorsal metacarpal vein|^right anterior segmental artery$|^hepatic artery$|^(superior epigastric vein|region of|parenchyma of pancreas|pancreatic duct tree|triradiate cartilage|intermediate tendon|white matter of cerebral hemisphere|descending aorta|intervertebral disk$)/;
+/** Catalogue artefacts: groupings, duplicates of a whole organ, and pieces whose name is too uncertain to mark answers against. */
+const SKIP = /^(prevertebral lymph nodes|perforating branches of plantar metatarsal artery|region of|parenchyma of pancreas|pancreatic duct tree|triradiate cartilage|white matter of cerebral hemisphere|descending aorta|intervertebral disk$)/;
 
 /** Whole structures the atlas stores in several pieces. They are asked about on the easy level. */
 const GROUPS: {name: string; topic: string; test: RegExp; common?: string; system: SystemId}[] = [
@@ -283,7 +283,7 @@ const COMMON: Record<string, string> = {
   masseter: 'chewing muscle in the cheek', frontalis: 'forehead muscle', sternocleidomastoid: 'long muscle on the side of the neck', 'orbicularis oculi': 'ring around the eye', 'orbicularis oris': 'ring around the mouth',
   'latissimus dorsi': 'wide muscle of the lower back', 'rectus abdominis': 'the "six-pack"', 'gluteus maximus': 'buttock muscle', soleus: 'deep calf muscle', diaphragm: 'main breathing muscle',
   'calcaneal tendon': 'Achilles tendon', trachea: 'windpipe', sclera: 'white of the eye', iris: 'coloured part of the eye', cornea: 'clear front of the eye', 'thyroid cartilage': "Adam's apple", esophagus: 'food pipe',
-  'common fibular nerve': 'common peroneal nerve', 'deferent duct': 'vas deferens', 'urinary bladder': 'bladder', 'optic part of retina': 'light-sensing lining of the eye', 'vitreous body': 'gel inside the eye', 'pineal body': 'pineal gland',
+  'common fibular nerve': 'common peroneal nerve', 'fibular artery': 'peroneal artery', 'deep femoral artery': 'profunda femoris artery', 'deferent duct': 'vas deferens', 'urinary bladder': 'bladder', 'optic part of retina': 'light-sensing lining of the eye', 'vitreous body': 'gel inside the eye', 'pineal body': 'pineal gland',
   'anterior interventricular branch of left coronary artery': 'left anterior descending artery (LAD)',
   'cauda equina': 'nerve roots below the end of the spinal cord', 'medulla oblongata': 'lowest part of the brainstem', 'vagus nerve': 'cranial nerve X', 'facial nerve': 'cranial nerve VII', 'trigeminal nerve': 'cranial nerve V', 'optic nerve': 'cranial nerve II', 'olfactory nerve': 'cranial nerve I',
 };
@@ -313,9 +313,12 @@ const SAME: Record<string, string> = {
   'marginal colic artery': 'marginal artery of colon',
   'pre-hepatic portal vein': 'hepatic portal vein',
   'perforating arteries': 'perforating femoral arteries',
+  // The same vessel or duct is stored twice under two catalogue names.
+  'caudate lobe tributary of left hepatic biliary tree': 'left duct of caudate lobe of liver',
+  'ileal artery': 'ileal branch of inferior branch of ileocolic artery',
 };
 const cleanName = (name: string) => {
-  const plain = name.toLowerCase().replace(/^set of /, '').replace(/ proper$/, '').replace(/^(cavity|trunk) of /, '');
+  const plain = name.toLowerCase().replace(/^set of /, '').replace(/(?<!hepatic artery) proper$/, '').replace(/^(cavity|trunk) of /, '');
   return SAME[plain] ?? plain;
 };
 

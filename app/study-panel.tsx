@@ -435,9 +435,9 @@ export default function StudyPanel({
       aria-label="Study suite"
     >
       <div className="study-header">
-        <div style={{display: 'flex', alignItems: 'center', gap: 8}}>
+        <div className="study-title">
           <GraduationCap size={17} />
-          <strong style={{fontSize: 14, letterSpacing: '0.01em'}}>Study Studio</strong>
+          <strong>Study Studio</strong>
         </div>
         <Button variant="ghost" className="icon-button" onClick={onClose} aria-label="Close study panel">
           <X size={16} />

@@ -21,7 +21,6 @@ chorda tympani
 nerve to mylohyoid=Nerve to mylohyoid muscle
 falx cerebri
 red nucleus
-septal nuclei
 oculomotor nucleus=Nucleus of oculomotor nerve
 accessory oculomotor nucleus=Accessory nucleus of oculomotor nerve
 trochlear nucleus=Nucleus of trochlear nerve
@@ -173,7 +172,6 @@ uvula of palate
 parotid gland=Parotid gland+Accessory parotid gland
 parotid duct
 submandibular duct
-sigmoid colon
 endocrine
 thyroid gland
 superior parathyroid gland
@@ -212,9 +210,6 @@ anterior ethmoidal artery=Anterior ethmoidal artery+Anterior septal branches of 
 posterior ethmoidal artery=Posterior ethmoidal artery+Septal branches of posterior ethmoidal artery
 long posterior ciliary arteries
 short posterior ciliary arteries
-deep branch of transverse cervical artery
-superficial branch of transverse cervical artery
-posterior interosseous artery
 palmar carpal branch of radial artery
 superior gluteal artery
 inferior gluteal artery
@@ -224,13 +219,8 @@ iliolumbar artery=Iliolumbar artery+Iliacus branch of iliolumbar artery+Lumbar b
 median sacral artery
 superficial external pudendal artery
 deep external pudendal artery
-deep femoral artery
-medial circumflex femoral artery
-perforating femoral arteries
-fibular artery=Fibular artery+Calcaneal branches of fibular artery
 patellar anastomosis
 dorsal metatarsal arteries
-superior phrenic arteries
 venous
 external jugular vein
 anterior jugular vein
@@ -297,3 +287,17 @@ meniscotibial ligaments=Anterior meniscotibial ligament (Lateral meniscus)+Anter
 deltoid ligament of ankle=Posterior tibiotalar ligament+Tibiocalcaneal ligament+Tibionavicular ligament
 triradiate cartilage
 '''
+# Source pieces that are deliberately not imported, with the reason. Checked against the atlas by position and shape.
+LEFT_OUT={
+ 'septal nuclei':'same mesh as the atlas piece "Lamina terminalis" (a thin midline sheet)',
+ 'sigmoid colon':'same place and shape as the atlas piece "Rectum"; the atlas "Descending colon" already includes the sigmoid part',
+ 'cricopharyngeal ligament':'same mesh as the atlas pieces "Left/Right conus elasticus"',
+ 'posterior interosseous artery':'lies in front of the interosseous membrane in the source model, where the atlas already has the anterior interosseous artery',
+ 'superior phrenic arteries':'modelled on the right side only, on top of the atlas pieces "Right inferior phrenic artery"',
+ 'deep branch of transverse cervical artery':'same vessel as the atlas pieces "Left/Right dorsal scapular artery"',
+ 'superficial branch of transverse cervical artery':'another name for the superficial cervical artery, which the atlas already has in the neck; the source models it as a loose segment under the trapezius, cut off from its trunk',
+ 'deep femoral artery':'already in the atlas',
+ 'medial circumflex femoral artery':'already in the atlas',
+ 'perforating femoral arteries':'already in the atlas',
+ 'fibular artery':'already in the atlas',
+}

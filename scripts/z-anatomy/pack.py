@@ -1,4 +1,4 @@
-# Adds the built parts to the atlas as extra binary chunks. Safe to re-run: earlier ZA parts are removed first.
+# Adds the placed pieces to the atlas as extra binary chunks. Run it on the BodyParts3D-only atlas.json; it stops if imported pieces are already there.
 import sys;sys.path.insert(0,'/tmp/za')
 import json,pickle,re,os,glob,collections,numpy as np
 from build import normals
@@ -11,7 +11,9 @@ def outward(V,F):
     t=V[F]-cen[lab[F[:,0]]][:,None];vol=np.bincount(lab[F[:,0]],np.einsum('ij,ij->i',t[:,0],np.cross(t[:,1],t[:,2])),k)
     bad=vol[lab[F[:,0]]]<0;F=F.copy();F[bad]=F[bad][:,[0,2,1]];return F
 R='/home/user/workspace/human-atlas/public/models/'
-a=json.load(open(R+'atlas.json'));res=pickle.load(open('/tmp/za/slim.pkl','rb'))
+from spec import LEFT_OUT
+a=json.load(open(R+'atlas.json'));res=pickle.load(open('/tmp/za/placed.pkl','rb'))
+assert not [r['name'] for r in res if r['name'] in LEFT_OUT],'a left-out piece was built'
 if any(p['id'].startswith('ZA') for p in a['parts']): raise SystemExit('run on the original atlas.json')
 SIDE={'l':'Left ','r':'Right ','':''}
 cap=lambda n:n[0].upper()+n[1:]
@@ -28,9 +30,9 @@ def link(name,ids,cid):
     else: c={'id':cid,'name':name,'elements':list(ids)};a['concepts'].append(c);byname[name.lower()]=c
     return c
 sided={r['name'] for r in res if r['side']}
+# build.py gives every twin its side; a name with sided and unsided pieces would mean that step was skipped.
+assert not [r['name'] for r in res if not r['side'] and r['name'] in sided],'unsided twin'
 for k,r in enumerate(res):
-    # A few source pieces lost their side label although their twin has one.
-    if not r['side'] and r['name'] in sided: r['side']='l' if r['V'][:,0].mean()>0 else 'r';print('side added',r['side'],r['name'])
     r['F']=outward(r['V'],r['F'])
     V=r['V'].astype(np.float32);F=r['F'].astype(np.uint32);N=(np.clip(normals(r['V'],r['F']),-1,1)*32767).round().astype(np.int16)
     size=len(V)*18+3+len(F)*12

@@ -576,6 +576,17 @@ button.callout-pill {
   justify-content: space-between;
 }
 
+.study-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.study-title strong {
+  font-size: 14px;
+  letter-spacing: 0.01em;
+}
+
 .study-header .icon-button {
   min-width: 36px;
   min-height: 36px;
@@ -843,6 +854,25 @@ h1 .edition {
   .study-tabs button,
   .study-nav button {
     height: 36px;
+  }
+
+  /* The title row costs a fifth of a short screen, so the close button moves up beside the tabs. */
+  .studio:not(.examining) .study-header {
+    position: absolute;
+    top: 17px;
+    right: 14px;
+  }
+
+  .studio:not(.examining) .study-title {
+    display: none;
+  }
+
+  .studio:not(.examining) .study-tabs {
+    margin-right: 44px;
+  }
+
+  .study-tabs button svg {
+    display: none;
   }
 
   .studying .view-controls {
@@ -1246,6 +1276,7 @@ h1 .edition {
   color: var(--muted-foreground);
   font-size: 12px;
   font-weight: 600;
+  white-space: nowrap;
   pointer-events: none;
 }
 
@@ -1332,5 +1363,93 @@ h1 .edition {
   .examining .study-panel {
     bottom: auto;
     max-height: calc(100% - 82px);
+  }
+
+  .examining .study-pick {
+    top: auto;
+    bottom: 12px;
+  }
+
+  /* Every answer and both buttons have to show without scrolling: the title row goes, the close button sits beside
+     the question count, and the answers pair up. */
+  .examining .study-header {
+    position: absolute;
+    top: 8px;
+    right: 12px;
+  }
+
+  .examining .study-title {
+    display: none;
+  }
+
+  .examining .exam-status {
+    align-items: center;
+    min-height: 28px;
+    margin-right: 42px;
+  }
+
+  .exam-run {
+    gap: 8px;
+  }
+
+  .exam-choices {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .exam-choices > :last-child:nth-child(odd) {
+    grid-column: 1 / -1;
+  }
+
+  /* A short screen can't spare a tall Start bar: one line says what is chosen, one row holds the length and Start. */
+  .exam-start {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: 6px 8px;
+    padding-top: 8px;
+  }
+
+  .exam-start > .exam-note,
+  .exam-scope > span {
+    grid-column: 1 / -1;
+  }
+
+  .exam-scope {
+    display: contents;
+  }
+
+  .exam-scope > span {
+    position: relative;
+    padding-right: 52px;
+    overflow: hidden;
+    line-height: 28px;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+
+  .exam-start button.exam-clear {
+    position: absolute;
+    top: 0;
+    right: 0;
+    height: 28px;
+    margin: 0;
+    padding-block: 0;
+  }
+
+  .exam-lengths small {
+    display: none;
+  }
+
+  .exam-lengths button {
+    width: 38px;
+    height: 36px;
+  }
+
+  .exam-start > button {
+    height: 36px;
+  }
+
+  .exam-start:not(:has(.exam-lengths)) > button {
+    grid-column: 1 / -1;
   }
 }
