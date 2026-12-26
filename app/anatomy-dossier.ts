@@ -146,13 +146,21 @@ const DOSSIERS: Record<string, ClinicalDossier> = {
     functionSummary: 'Supplies oxygenated blood to the anterior cerebral circulation (ICA) and face/scalp (ECA).',
     clinicalPearl: 'Atherosclerotic plaques at the carotid bifurcation can embolize to the ophthalmic artery, causing amaurosis fugax.',
   },
-  'vena cava': {
-    latin: 'Vena cava (superior / inferior)',
-    region: 'Mediastinum & retroperitoneum',
-    bloodSupply: 'Vasa vasorum from mediastinal and lumbar branches',
-    innervation: 'Autonomic cardiopulmonary stretch receptors',
-    functionSummary: 'Returns systemic deoxygenated venous blood from the upper and lower body to the right atrium.',
-    clinicalPearl: 'SVC obstruction (e.g., lung cancer or lymphoma) causes facial plethora, Pemberton sign, and dilated chest-wall veins.',
+  'superior vena cava': {
+    latin: 'Vena cava superior',
+    region: 'Superior and middle mediastinum',
+    bloodSupply: 'Vasa vasorum from mediastinal branches',
+    innervation: 'Autonomic fibres; vagal stretch receptors near the right atrium',
+    functionSummary: 'Returns deoxygenated blood from the head, neck, upper limbs, and chest wall to the right atrium.',
+    clinicalPearl: 'Obstruction (e.g., by lung cancer or lymphoma) causes facial swelling and plethora, Pemberton sign, and dilated chest-wall veins.',
+  },
+  'inferior vena cava': {
+    latin: 'Vena cava inferior',
+    region: 'Retroperitoneum, right of the abdominal aorta',
+    bloodSupply: 'Vasa vasorum from lumbar branches',
+    innervation: 'Autonomic fibres; vagal stretch receptors near the right atrium',
+    functionSummary: 'Returns deoxygenated blood from the lower limbs, pelvis, and abdomen to the right atrium.',
+    clinicalPearl: 'Clots from the deep leg veins travel through it to the lungs; a filter can be placed here when anticoagulation is contraindicated.',
   },
   trachea: {
     latin: 'Trachea',
@@ -295,19 +303,26 @@ const DOSSIERS: Record<string, ClinicalDossier> = {
 /** Named structures that share an entry under a different heading. */
 const DOSSIER_ALIASES: [RegExp, string][] = [
   [/^(common|internal|external) carotid artery$/, 'carotid'],
-  [/^(superior|inferior) vena cava$/, 'vena cava'],
   [/^(ascending aorta|arch of aorta|descending aorta|descending thoracic aorta|thoracic aorta|abdominal aorta)$/, 'aorta'],
   [/^(superior|inferior) branch of (left |right )?oculomotor nerve$/, 'oculomotor nerve'],
 ];
+
+const dossierKey = (name: string) => name.toLowerCase().trim().replace(/^(left|right) /, '');
+
+/** The entry written for this structure alone, not one it shares with others. */
+export function getOwnDossier(name: string): ClinicalDossier | null {
+  const key = dossierKey(name);
+  return DOSSIERS[key] ?? DOSSIERS[key.replace(/ gland$/, '')] ?? null;
+}
 
 /**
  * Matches whole structures only. A partial match would give the hypothalamus the
  * thalamus entry, or tibialis anterior the tibia entry.
  */
 export function getDossier(name: string): ClinicalDossier | null {
-  const key = name.toLowerCase().trim().replace(/^(left|right) /, '');
-  const direct = DOSSIERS[key] ?? DOSSIERS[key.replace(/ gland$/, '')];
+  const direct = getOwnDossier(name);
   if (direct) return direct;
+  const key = dossierKey(name);
   const alias = DOSSIER_ALIASES.find(([pattern]) => pattern.test(key));
   return alias ? DOSSIERS[alias[1]] : null;
 }

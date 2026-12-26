@@ -31,7 +31,7 @@ import {
   type View,
 } from './anatomy';
 import type {AnchorPoint, FocusPoint, PathwayRoute} from './anatomy';
-import {getDossier} from './anatomy-dossier';
+import {getDossier, getOwnDossier} from './anatomy-dossier';
 import {
   LESION_CASES,
   PATHWAYS,
@@ -110,7 +110,9 @@ function shuffle<T>(items: T[]): T[] {
 // Catalogue groupings such as "Region of wall of heart" are not things a learner would be asked to name.
 const GROUPING = /^(region|segment|cardinal segment|set|subdivision|zone|part|branch|trunk of branch) of /i;
 
-const hasProfile = (name: string) => getDossier(name) !== null || EXPLANATIONS[name.toLowerCase()] !== undefined;
+// A description shared by several structures would make an unfair question, so those are left out.
+const hasProfile = (name: string) =>
+  getDossier(name) !== null ? getOwnDossier(name) !== null : EXPLANATIONS[name.toLowerCase()] !== undefined;
 
 const capitalise = (name: string) =>
   name.charAt(0).toUpperCase() + name.slice(1).replace(/\bsegment ([ivx]+)$/, (_, n: string) => `segment ${n.toUpperCase()}`);
