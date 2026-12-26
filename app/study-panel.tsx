@@ -21,6 +21,7 @@ import {
 import {Button} from '@/components/ui/button';
 import {Badge} from '@/components/ui/badge';
 import {
+  DEFAULT_VISIBLE,
   EXPLANATIONS,
   SYSTEMS,
   explanation,
@@ -121,6 +122,34 @@ function maskName(text: string, name: string): string {
     .filter(w => w.length > 3 && !/^(gland|artery|vein|nerve|muscle|bone)$/i.test(w))
     .reduce((out, w) => out.replace(new RegExp(`\\b${w.slice(0, Math.max(4, w.length - 2))}\\w*`, 'gi'), '_____'), text);
 }
+
+/** Highlights a structure in place, inside a see-through skeleton, so its position can be used to name it. */
+function showInContext(atlas: Atlas, elements: string[], system: SystemId): StudyFocusRequest {
+  const ids = new Set(elements);
+  const parts = atlas.parts.filter(p => ids.has(p.id));
+  const low = [0, 1, 2].map(i => Math.min(...parts.map(p => p.bounds[0][i])));
+  const high = [0, 1, 2].map(i => Math.max(...parts.map(p => p.bounds[1][i])));
+  const centre = low.map((v, i) => (v + high[i]) / 2) as [number, number, number];
+  const size = Math.hypot(...low.map((v, i) => high[i] - v));
+  return {
+    selected: elements,
+    visible: [...new Set<SystemId>([system, 'skeletal'])],
+    isolate: false,
+    ghost: true,
+    view: centre[2] < -0.05 ? 'back' : 'three-quarter',
+    focusPoint: parts[0]
+      ? {anchor: {part: parts[0].name, at: centre}, distance: Math.min(4, Math.max(0.8, size * 5))}
+      : null,
+  };
+}
+
+const WHOLE_BODY: StudyFocusRequest = {
+  selected: [],
+  visible: DEFAULT_VISIBLE,
+  isolate: false,
+  ghost: false,
+  view: 'three-quarter',
+};
 
 function buildSystemDeckConcepts(
   atlas: Atlas,
@@ -283,14 +312,11 @@ export default function StudyPanel({
   useEffect(() => {
     const q = questions[qIdx];
     if (mode !== 'quiz' || quizDone || !q) return;
-    const tagged = quizType !== 'pin-drop';
-    onFocus({
-      selected: tagged ? q.concept.elements : [],
-      visible: [q.system],
-      isolate: tagged,
-      ghost: false,
-      view: tagged ? 'three-quarter' : 'front',
-    });
+    onFocus(
+      quizType === 'pin-drop'
+        ? {...WHOLE_BODY, visible: [q.system], view: 'front'}
+        : showInContext(atlas, q.concept.elements, q.system)
+    );
   }, [mode, questions, qIdx, quizDone]);
 
   useEffect(() => {
@@ -309,18 +335,17 @@ export default function StudyPanel({
 
   const currentCard = dueQueue[0] ?? null;
 
+  // Nothing to study yet: clear whatever the previous tab left highlighted.
+  const idle = (mode === 'quiz' && questions.length === 0) || (mode === 'flashcards' && currentCard === null);
+  useEffect(() => {
+    if (idle) onFocus(WHOLE_BODY);
+  }, [idle, mode]);
+
   useEffect(() => {
     if (mode !== 'flashcards' || !currentCard) return;
     setFlipped(false);
-    if (cardStyle === 'visual-3d') {
-      onFocus({
-        selected: currentCard.elements,
-        visible: [currentCard.system],
-        isolate: true,
-        ghost: false,
-        view: 'three-quarter',
-      });
-    }
+    // A recall card stays on the whole body until it is revealed.
+    onFocus(cardStyle === 'visual-3d' ? showInContext(atlas, currentCard.elements, currentCard.system) : WHOLE_BODY);
   }, [mode, currentCard?.id, cardStyle]);
 
   const handleSeedDeck = async (sys: SystemId | 'all') => {
@@ -371,13 +396,7 @@ export default function StudyPanel({
   const handleRevealCard = () => {
     setFlipped(true);
     if (currentCard && cardStyle === 'clinical-recall') {
-      onFocus({
-        selected: currentCard.elements,
-        visible: [currentCard.system],
-        isolate: true,
-        ghost: false,
-        view: 'three-quarter',
-      });
+      onFocus(showInContext(atlas, currentCard.elements, currentCard.system));
     }
   };
 
@@ -431,12 +450,7 @@ export default function StudyPanel({
     setFeedback(wasCorrect ? 'correct' : 'wrong');
 
     if (!wasCorrect) {
-      onFocus({
-        selected: currentQ.concept.elements,
-        visible: [currentQ.system],
-        isolate: true,
-        ghost: false,
-      });
+      onFocus(showInContext(atlas, currentQ.concept.elements, currentQ.system));
     }
 
     nextQuestionTimer.current = window.setTimeout(() => {
@@ -761,7 +775,7 @@ export default function StudyPanel({
 
                 {cardStyle === 'visual-3d' ? (
                   <p style={{fontSize: 13.5, fontWeight: 600}}>
-                    Identify the isolated structure highlighted in the 3D viewport.
+                    Name the structure highlighted on the 3D body.
                   </p>
                 ) : (
                   <div style={{display: 'flex', flexDirection: 'column', gap: 6}}>
@@ -881,12 +895,7 @@ export default function StudyPanel({
                             size="sm"
                             variant="outline"
                             onClick={() =>
-                              onFocus({
-                                selected: m.concept.elements,
-                                visible: [m.system],
-                                isolate: true,
-                                ghost: false,
-                              })
+                              onFocus(showInContext(atlas, m.concept.elements, m.system))
                             }
                           >
                             {capitalise(m.concept.name)}
@@ -977,8 +986,8 @@ export default function StudyPanel({
                     <>
                       <div style={{fontSize: 13.5, fontWeight: 600}}>
                         {quizType === 'bell-ringer'
-                          ? 'OSCE Bell-Ringer: Identify the tagged 3D structure before time runs out.'
-                          : 'Which structure is isolated in the 3D viewport?'}
+                          ? 'Name the highlighted structure before time runs out.'
+                          : 'Which structure is highlighted on the body?'}
                       </div>
                       <div style={{display: 'flex', flexDirection: 'column', gap: 6}}>
                         {currentQuestion.choices.map(ch => (

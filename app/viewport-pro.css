@@ -89,6 +89,16 @@
   color: #cbd5e1 !important;
 }
 
+:root[data-theme='dark'] .studio-footer button,
+:root[data-theme='dark'] .loading span {
+  color: #94a3b8;
+}
+
+:root[data-theme='dark'] .system-list,
+:root[data-theme='dark'] .detail-scroll {
+  scrollbar-color: rgba(148, 163, 184, 0.4) transparent;
+}
+
 :root[data-theme='dark'] .source-link,
 :root[data-theme='dark'] .about-copy a {
   color: #7dd3fc !important;
