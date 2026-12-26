@@ -294,8 +294,11 @@ const tidy = (name: string) => name.replace(/ secondary (.+) tooth$/, ' $1').rep
 export const capitalise = (name: string) =>
   name.charAt(0).toUpperCase() + name.slice(1).replace(/\bsegment ([ivx]+)$/, (_, n: string) => `segment ${n.toUpperCase()}`);
 
-/** Name of a single clicked piece, written to fit in the middle of a sentence. */
-export const pieceName = (name: string) => tidy(name).replace(/\b(set|cavity) of /, '').replace(/\bsegment ([ivx]+)$/, (_, n: string) => `segment ${n.toUpperCase()}`);
+/** Name of a single clicked piece, written to fit in the middle of a sentence. No piece name starts with a person's name or an abbreviation. */
+export const pieceName = (name: string) =>
+  tidy(name.charAt(0).toLowerCase() + name.slice(1))
+    .replace(/\b(set|cavity) of /, '')
+    .replace(/\bsegment ([ivx]+)$/, (_, n: string) => `segment ${n.toUpperCase()}`);
 
 const centreOf = (p: Part) => p.bounds[0].map((v, i) => (v + p.bounds[1][i]) / 2);
 const sideOf = (name: string): Side => (/\bleft\b/i.test(name) ? 'left' : /\bright\b/i.test(name) ? 'right' : '');

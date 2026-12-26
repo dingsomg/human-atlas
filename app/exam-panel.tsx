@@ -444,23 +444,6 @@ export function ExamSetup({exam, history, onShow}: {exam: Exam; history: QuizAtt
         )}
         <PickSearch exam={exam} />
 
-        {!exact && (
-          <>
-            <SetupHeading title="Questions" />
-            <div className="exam-row">
-              {LENGTHS.map(n => (
-                <Button key={n} size="sm" variant={length === n ? 'default' : 'outline'} aria-pressed={length === n} onClick={() => setLength(n)}>
-                  {n}
-                </Button>
-              ))}
-            </div>
-          </>
-        )}
-        {!exact && atLevel < total && (
-          <p className="exam-note">
-            {atLevel === 0 ? 'There are no' : `Only ${atLevel}`} {level} structures here, so {level === 'easy' ? 'harder' : level === 'hard' ? 'easier' : 'other'} ones make up the rest.
-          </p>
-        )}
       </section>
 
       {history.length > 0 && (
@@ -481,14 +464,31 @@ export function ExamSetup({exam, history, onShow}: {exam: Exam; history: QuizAtt
       )}
 
       <div className="exam-start">
+        {!exact && atLevel < total && (
+          <p className="exam-note">
+            {atLevel === 0 ? 'There are no' : `Only ${atLevel}`} {level} structures here, so {level === 'easy' ? 'harder' : level === 'hard' ? 'easier' : 'other'} ones make up the rest.
+          </p>
+        )}
+        <div className="exam-scope">
+          <span>
+            {scope}
+            {exact && <button type="button" className="exam-clear" onClick={() => setPicks([])}>Clear</button>}
+            {!exact && picked.length > 0 && <button type="button" className="exam-clear" onClick={() => setChosen({})}>Clear</button>}
+          </span>
+          {!exact && (
+            <div className="exam-lengths" role="group" aria-label="Number of questions">
+              <small>Questions</small>
+              {LENGTHS.map(n => (
+                <Button key={n} size="sm" variant={length === n ? 'default' : 'outline'} aria-pressed={length === n} onClick={() => setLength(n)}>
+                  {n}
+                </Button>
+              ))}
+            </div>
+          )}
+        </div>
         <Button onClick={exam.start} disabled={total === 0}>
           <Play size={15} /> Start {count(total, 'question')}
         </Button>
-        <span>
-          {scope}
-          {exact && <button type="button" className="exam-clear" onClick={() => setPicks([])}>Clear</button>}
-          {!exact && picked.length > 0 && <button type="button" className="exam-clear" onClick={() => setChosen({})}>Clear</button>}
-        </span>
       </div>
     </>
   );
@@ -520,9 +520,7 @@ function Prompt({exam}: {exam: Exam}) {
               ? `${hint} ${count(left, find ? 'click' : 'try').replace('trys', 'tries')} left.`
               : find
                 ? `${count(left, 'click')} · drag to turn, scroll or pinch to zoom`
-                : left > 1
-                  ? `${left} tries`
-                  : ''}
+                : `Choose its name from the list${left > 1 ? ` · ${left} tries` : ''}`}
       </div>
     </>
   );
@@ -584,11 +582,11 @@ export function ExamRun({exam, hidden}: {exam: Exam; hidden: number}) {
           End exam
         </Button>
         {result ? (
-          <Button size="sm" onClick={exam.next} autoFocus>
+          <Button key="next" size="sm" onClick={exam.next} autoFocus>
             {last ? 'See result' : 'Next question'} <ChevronRight size={15} />
           </Button>
         ) : (
-          <Button variant="outline" size="sm" onClick={exam.giveUp}>
+          <Button key="show" variant="outline" size="sm" onClick={exam.giveUp}>
             Show answer
           </Button>
         )}

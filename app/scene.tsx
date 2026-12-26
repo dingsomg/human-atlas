@@ -97,9 +97,9 @@ export default function AnatomyScene({atlas,state,onSelect,onQuizView,onProgress
   el.appendChild(caliperBadge);
 
   const width=T.MathUtils.ceilPowerOfTwo(atlas.parts.length),data=new Float32Array(width*4),partTexture=new T.DataTexture(data,width,1,T.RGBAFormat,T.FloatType);partTexture.needsUpdate=true;
-  // Red channel: 1 selected, 2 wrong, 3 right (times 85). Green: under the pointer. Blue: opacity of a faded piece, or 0 when solid.
+  // Red channel: 1 selected, 2 wrong, 3 right, 4 asked about (in quarters of 255). Green: under the pointer. Blue: opacity of a faded piece, or 0 when solid.
   const selectedData=new Uint8Array(width*4),selectionTexture=new T.DataTexture(selectedData,width,1);selectionTexture.needsUpdate=true;
-  const materials:T.MeshPhysicalMaterial[]=[],materialSystems:string[]=[],geometries:T.BufferGeometry[]=[],pickers:(T.Mesh|undefined)[]=[],centers=atlas.parts.map(p=>new T.Vector3().fromArray(p.bounds[0]).add(new T.Vector3().fromArray(p.bounds[1])).multiplyScalar(.5));
+  const materials:T.MeshPhysicalMaterial[]=[],geometries:T.BufferGeometry[]=[],pickers:(T.Mesh|undefined)[]=[],centers=atlas.parts.map(p=>new T.Vector3().fromArray(p.bounds[0]).add(new T.Vector3().fromArray(p.bounds[1])).multiplyScalar(.5));
   const offsets:T.Vector3[]=[],bounds=atlas.parts.map(p=>new T.Box3(new T.Vector3().fromArray(p.bounds[0]),new T.Vector3().fromArray(p.bounds[1])));
   let packingWidth=1,packingHeight=1;
 
@@ -185,7 +185,13 @@ export default function AnatomyScene({atlas,state,onSelect,onQuizView,onProgress
    for(const t of targets){const dx=Math.max(t.left-x,0,x-t.right),dy=Math.max(t.top-y,0,y-t.bottom),distance=Math.hypot(dx,dy);if(distance>radius)continue;const candidate=distance+Math.hypot(t.x-x,t.y-y)*.025;if(candidate<score){score=candidate;best=t.index;}}
    return best;
   };
-  const materialFor=(system:string)=>{
+  // The structure asked about in a naming question glows in a colour no tissue has. It is set with the theme.
+  const askColor={value:new T.Color()},askGlow={value:0};
+  /**
+   * Solid pieces are drawn first and write depth, so they shade correctly. Faded pieces of the same system are
+   * drawn afterwards by a second mesh. The skin is always see-through and keeps a single pass.
+   */
+  const materialFor=(system:string,pass:'solid'|'faded'|'skin')=>{
    const pbr=TISSUE_PBR[system]??{roughness:.5,metalness:.05,clearcoat:.25,clearcoatRoughness:.35,sheen:.2,sheenRoughness:.5};
    const baseColor=SYSTEMS.find(s=>s.id===system)?.color??'#aebbb8';
    const m=new T.MeshPhysicalMaterial({
@@ -198,20 +204,23 @@ export default function AnatomyScene({atlas,state,onSelect,onQuizView,onProgress
     sheenRoughness:pbr.sheenRoughness,
     sheenColor:new T.Color(baseColor).lerp(new T.Color(0xffffff),.35),
     side:T.DoubleSide,
-    transparent:system==='integumentary',
-    opacity:system==='integumentary'?.12:1,
-    depthWrite:system!=='integumentary',
+    transparent:pass!=='solid',
+    opacity:pass==='skin'?.12:1,
+    depthWrite:pass==='solid',
    });
+   if(pass!=='skin')m.defines={...m.defines,[pass==='solid'?'SOLID_PASS':'FADED_PASS']:''};
    m.onBeforeCompile=shader=>{
-    shader.uniforms.partState={value:partTexture};shader.uniforms.selectionState={value:selectionTexture};shader.uniforms.stateWidth={value:width};
+    shader.uniforms.partState={value:partTexture};shader.uniforms.selectionState={value:selectionTexture};shader.uniforms.stateWidth={value:width};shader.uniforms.askColor=askColor;shader.uniforms.askGlow=askGlow;
     shader.vertexShader='attribute float partIndex; uniform sampler2D partState; uniform sampler2D selectionState; uniform float stateWidth; varying float partVisible; varying vec3 partMark;\n'+shader.vertexShader;
     shader.vertexShader=shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nvec2 stateUv = vec2((partIndex + 0.5) / stateWidth, 0.5); vec4 state = texture2D(partState, stateUv); transformed += state.xyz; partVisible = state.w; partMark = texture2D(selectionState, stateUv).rgb;');
-    shader.fragmentShader='varying float partVisible; varying vec3 partMark;\n'+shader.fragmentShader;
-    shader.fragmentShader=shader.fragmentShader.replace('#include <clipping_planes_fragment>','#include <clipping_planes_fragment>\nif (partVisible < 0.5) discard;');
-    shader.fragmentShader=shader.fragmentShader.replace('#include <color_fragment>','#include <color_fragment>\nif (partMark.r > 0.84) diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.01, 0.5, 0.1), 0.88);\nelse if (partMark.r > 0.5) diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.72, 0.02, 0.02), 0.88);\nelse if (partMark.r > 0.17) diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.02, 0.42, 0.46), 0.82);\nelse if (partMark.g > 0.5) diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.05, 0.5, 0.95), 0.6);\nif (partMark.b > 0.002) diffuseColor.a *= partMark.b;');
-   };materials.push(m);materialSystems.push(system);return m;
+    shader.fragmentShader='varying float partVisible; varying vec3 partMark; uniform vec3 askColor; uniform float askGlow;\n'+shader.fragmentShader;
+    shader.fragmentShader=shader.fragmentShader.replace('#include <clipping_planes_fragment>','#include <clipping_planes_fragment>\nif (partVisible < 0.5) discard;\n#ifdef SOLID_PASS\nif (partMark.b > 0.002) discard;\n#endif\n#ifdef FADED_PASS\nif (partMark.b <= 0.002) discard;\n#endif');
+    shader.fragmentShader=shader.fragmentShader.replace('#include <color_fragment>','#include <color_fragment>\nif (partMark.r > 0.875) { diffuseColor.rgb = mix(diffuseColor.rgb, askColor, 0.94); totalEmissiveRadiance += askColor * askGlow; }\nelse if (partMark.r > 0.625) diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.01, 0.5, 0.1), 0.88);\nelse if (partMark.r > 0.375) diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.72, 0.02, 0.02), 0.88);\nelse if (partMark.r > 0.125) diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.02, 0.42, 0.46), 0.82);\nelse if (partMark.g > 0.5) diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.05, 0.5, 0.95), 0.6);\nif (partMark.b > 0.002) diffuseColor.a *= partMark.b;');
+   };materials.push(m);return m;
   };
-  const mats=new Map(SYSTEMS.map(s=>[s.id,materialFor(s.id)]));
+  const mats=new Map(SYSTEMS.map(s=>[s.id as string,materialFor(s.id,s.id==='integumentary'?'skin':'solid')]));
+  const fadedMats=new Map(SYSTEMS.filter(s=>s.id!=='integumentary').map(s=>[s.id as string,materialFor(s.id,'faded')]));
+  const systemMeshes=new Map<string,{solid:T.Mesh[];faded:T.Mesh[]}>();
   // Double-sided, so thin sheets can be clicked from behind too.
   const pickMaterial=new T.MeshBasicMaterial({side:T.DoubleSide});
   let loaded=0;
@@ -226,7 +235,13 @@ export default function AnatomyScene({atlas,state,onSelect,onQuizView,onProgress
     g.setAttribute('partIndex',new T.BufferAttribute(new Float32Array(p.vertexCount).fill(i),1));
     const list=groups.get(p.system)??[];list.push(g);groups.set(p.system,list);
    });
-   groups.forEach((gs,system)=>{const geometry=mergeGeometries(gs,false);if(!geometry)throw new Error('Could not assemble anatomy geometry.');geometries.push(geometry);const mesh=new T.Mesh(geometry,mats.get(system as never));mesh.frustumCulled=false;scene.add(mesh);});
+   groups.forEach((gs,system)=>{
+    const geometry=mergeGeometries(gs,false);if(!geometry)throw new Error('Could not assemble anatomy geometry.');geometries.push(geometry);
+    const list=systemMeshes.get(system)??{solid:[],faded:[]};systemMeshes.set(system,list);
+    const mesh=new T.Mesh(geometry,mats.get(system));mesh.frustumCulled=false;scene.add(mesh);list.solid.push(mesh);
+    const fadedMat=fadedMats.get(system);
+    if(fadedMat){const faded=new T.Mesh(geometry,fadedMat);faded.frustumCulled=false;faded.visible=false;scene.add(faded);list.faded.push(faded);}
+   });
    lastState=null;loaded++;onProgress(Math.round(loaded/atlas.chunks.length*100));dirty=true;
   };
   (async()=>{try{let cursor=0;await Promise.all(Array.from({length:3},async()=>{while(cursor<atlas.chunks.length){const i=cursor++;await loadChunk(i);}}));if(!disposed){ready=true;dirty=true;}}catch(e){if(!disposed)onError(e instanceof Error?e.message:'Could not load the anatomy.');}})();
@@ -317,14 +332,19 @@ export default function AnatomyScene({atlas,state,onSelect,onQuizView,onProgress
   const lifted=new Set<number>(),backdrop=new Set<number>(),answer=new Set<number>();
   const indexOf=(ids:string[])=>ids.flatMap(id=>partIndex.get(id)??[]);
   const boxOf=(ids:Iterable<number>)=>{const box=new T.Box3();for(const i of ids)box.union(bounds[i]);return box;};
-  /** Picks the part of the pool to frame, so small targets are large enough to click without giving away the spot. */
+  /**
+   * Picks the part of the pool to frame. For finding, the picture stays wide and off-centre, so a small target can
+   * be clicked without its place being given away. For naming, it closes in on the highlighted structure.
+   */
   const quizFrame=(pool:T.Box3,target:T.Box3,find:boolean,seed:string)=>{
    const size=pool.getSize(new T.Vector3()),want=target.getSize(new T.Vector3()),centre=target.getCenter(new T.Vector3());
-   const share=T.MathUtils.clamp((find?14:9)*Math.max(want.x,want.y,want.z)/Math.max(size.x,size.y,size.z),find?.4:.3,1);
-   if(share===1)return pool;
+   const widest=Math.max(size.x,size.y,size.z);
+   const frame=T.MathUtils.clamp((find?14:3.5)*Math.max(want.x,want.y,want.z),(find?.4:.2)*widest,widest);
+   if(frame>=widest)return pool;
    let hash=7;for(const c of seed)hash=(hash*31+c.charCodeAt(0))%9973;
-   const half=size.clone().multiplyScalar(share/2).max(want.multiplyScalar(.7));
-   ([ 'x','y','z'] as const).forEach((axis,k)=>{
+   const half=new T.Vector3();
+   (['x','y','z'] as const).forEach((axis,k)=>{
+    half[axis]=Math.min(size[axis],frame)/2;
     const shift=find?((hash>>k*3)%7-3)/3*half[axis]*.45:0;
     const low=pool.min[axis]+half[axis],high=pool.max[axis]-half[axis];
     centre[axis]=low>high?(low+high)/2:T.MathUtils.clamp(centre[axis]+shift,low,high);
@@ -543,10 +563,12 @@ export default function AnatomyScene({atlas,state,onSelect,onQuizView,onProgress
      renderer.setClearColor('#0b1119');
      hemi.color.setHex(0xe2eeff);hemi.groundColor.setHex(0x1f2a37);hemi.intensity=1.08;
      groundMat.color.setHex(0x0d151e);platformMat.color.setHex(0x15202b);ringMat.color.setHex(0x38bdf8);
+     askColor.value.setRGB(.02,.62,1);askGlow.value=.42;
     }else{
      renderer.setClearColor('#f2f3f3');
      hemi.color.setHex(0xffffff);hemi.groundColor.setHex(0xa7acb2);hemi.intensity=1.05;
      groundMat.color.setHex(0xd5d9dc);platformMat.color.setHex(0xeeeeec);ringMat.color.setHex(0x8c969f);
+     askColor.value.setRGB(0,.2,.9);askGlow.value=.18;
     }
     lastTheme=theme;dirty=true;
    }
@@ -571,7 +593,7 @@ export default function AnatomyScene({atlas,state,onSelect,onQuizView,onProgress
    if(moving){amount=T.MathUtils.damp(amount,s.explode,8,dt);dirty=true;}
    if(changed||replanned||moving||lastExtent<0){
     const visible=new Set(s.visible),selection=new Set(s.selected),hidden=new Set(s.hiddenIds??[]),right=new Set(s.marks?.right),wrong=new Set(s.marks?.wrong);
-    const faded=quiz?Boolean(s.marks?.reveal)||quizFaded:Boolean(s.ghost)&&s.selected.length>0&&!s.isolate,fadedSystems=new Set<string>();
+    const faded=quiz?Boolean(s.marks?.reveal)||quizFaded:Boolean(s.ghost)&&s.selected.length>0&&!s.isolate,solidSystems=new Set<string>(),fadedSystems=new Set<string>();
     const visibleParts=atlas.parts.filter(p=>!hidden.has(p.id)&&(s.isolate?selection.has(p.id):visible.has(p.system)||selection.has(p.id)));
     const nextLayoutKey=visibleParts.map(p=>p.id).join(',')+':'+camera.aspect.toFixed(3);
     if(nextLayoutKey!==layoutKey){const layout=createExplosionLayout(visibleParts,camera.aspect);packingWidth=layout.width;packingHeight=layout.height;atlas.parts.forEach((p,i)=>{const cell=layout.cells.get(p.id);offsets[i]=cell?new T.Vector3(cell.x,cell.y+.85,0):centers[i].clone();});layoutKey=nextLayoutKey;if(amount>.05&&!s.isolate)reframe(s.view,Math.max(0,(amount-.3)/.7),true);}
@@ -582,13 +604,19 @@ export default function AnatomyScene({atlas,state,onSelect,onQuizView,onProgress
      const selected=selection.has(p.id);
      const bone=backdrop.has(i),marked=right.has(p.id)||wrong.has(p.id);
      const isShown=!hidden.has(p.id)&&(bone||marked||!lifted.has(i)&&(s.isolate?selected:visible.has(p.system)||selected));
-     const mark=right.has(p.id)?3:wrong.has(p.id)?2:(quiz?!quiz.find&&answer.has(i):selected&&!s.isolate)?1:0;
-     const opacity=mark?0:bone?(faded?.1:.26):faded?.13:0;
-     if(isShown&&opacity)fadedSystems.add(p.system);
-     data.set([dx,dy,dz,isShown?1:0],i*4);selectedData[i*4]=mark*85;selectedData[i*4+2]=Math.round(opacity*255);
+     const mark=right.has(p.id)?3:wrong.has(p.id)?2:quiz?(!quiz.find&&answer.has(i)?4:0):selected&&!s.isolate?1:0;
+     // Bones behind a naming question are fainter, so a thin highlighted structure is not lost against them.
+     const opacity=mark?0:bone?(faded?.1:quiz&&!quiz.find?.2:.26):faded?.13:0;
+     if(isShown)(opacity?fadedSystems:solidSystems).add(p.system);
+     data.set([dx,dy,dz,isShown?1:0],i*4);selectedData[i*4]=Math.round(mark*63.75);selectedData[i*4+2]=Math.round(opacity*255);
      markerPositions.set(isShown?[c.x+dx,c.y+dy,c.z+dz]:[10000,10000,10000],i*3);const mesh=pickers[i];if(mesh){mesh.position.set(dx,dy,dz);mesh.updateMatrix();mesh.updateMatrixWorld(true);}
     });
-    materials.forEach((m,k)=>{const skin=materialSystems[k]==='integumentary',see=fadedSystems.has(materialSystems[k])||skin;if(m.transparent!==see){m.transparent=see;m.depthWrite=!see;m.needsUpdate=true;}});
+    // Each system is drawn only in the passes it has pieces for.
+    systemMeshes.forEach((list,system)=>{
+     const anySolid=solidSystems.has(system),anyFaded=fadedSystems.has(system);
+     list.solid.forEach(m=>{m.visible=anySolid||(anyFaded&&list.faded.length===0);});
+     list.faded.forEach(m=>{m.visible=anyFaded;});
+    });
     partTexture.needsUpdate=true;selectionTexture.needsUpdate=true;markerGeometry.attributes.position.needsUpdate=true;lastState=s;lastExtent=amount;dirty=true;
    }
    const pathwayKey=amount.toFixed(3);

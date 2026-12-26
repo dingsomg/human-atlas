@@ -587,6 +587,9 @@ button.callout-pill {
   display: flex;
   flex-direction: column;
   gap: 12px;
+  /* The scrollbar sits in the panel's own padding, clear of the content. */
+  margin-right: -8px;
+  padding-right: 8px;
   overflow-y: auto;
   overscroll-behavior: contain;
   scrollbar-width: thin;
@@ -1030,7 +1033,7 @@ h1 .edition {
   z-index: 2;
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 8px;
   margin-top: auto;
   padding-top: 10px;
   border-top: 1px solid var(--border);
@@ -1041,10 +1044,38 @@ h1 .edition {
   height: 42px;
 }
 
-.exam-start span {
+.exam-scope {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 30px;
+}
+
+.exam-scope > span {
+  min-width: 0;
   font-size: 12.5px;
-  text-align: center;
+  line-height: 1.4;
   color: var(--muted-foreground);
+}
+
+.exam-lengths {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 4px;
+}
+
+.exam-lengths small {
+  margin-right: 4px;
+  font-size: 12.5px;
+  color: var(--muted-foreground);
+}
+
+.exam-lengths button {
+  width: 38px;
+  height: 30px;
+  padding: 0;
 }
 
 .exam-start button.exam-clear {
@@ -1258,6 +1289,11 @@ h1 .edition {
   .exam-chip {
     min-height: 40px;
     padding-inline: 13px;
+  }
+
+  .exam-lengths button {
+    width: 44px;
+    height: 40px;
   }
 
   .examining .study-tabs {

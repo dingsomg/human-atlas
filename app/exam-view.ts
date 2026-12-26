@@ -3,7 +3,7 @@ import type {View} from './anatomy';
 
 export interface ViewPlan {
   view: View;
-  /** Pieces hidden because they fully cover the target from every side. */
+  /** Pieces hidden because the target is covered from every side. */
   hide: number[];
   /** Share of the target that can be seen once those pieces are hidden. */
   seen: number;
@@ -54,9 +54,11 @@ export function planView(
     });
     const hide = new Set<number>();
     const open = () => covers.filter(c => c.every(i => hide.has(i))).length / Math.max(1, covers.length);
-    const before = open();
-    // Hide the piece that covers the most of the target until enough of it shows.
-    while (before < 0.35 && open() < 0.5 && hide.size < MAX_HIDE) {
+    // A side that already shows enough of the target is used as it is. Hiding pieces is the last resort.
+    const flat = view === 'top' || view === 'bottom';
+    const clear = open() >= (flat ? 0.5 : 0.4);
+    // Otherwise the piece that covers the most of the target is hidden until enough of it shows.
+    while (!clear && open() < 0.5 && hide.size < MAX_HIDE) {
       const weights = new Map<number, number>();
       for (const c of covers) {
         const left = c.filter(i => !hide.has(i));
@@ -67,7 +69,9 @@ export function planView(
       hide.add(worst[0]);
     }
     const seen = open();
-    return {view, hide: [...hide], seen, rank: (seen >= 0.25 ? 10 : seen * 10) - hide.size * 0.15 + seen * weight};
+    // When pieces have to go anyway, looking from above or below is only worth it if fewer of them do.
+    const rank = clear ? 20 + seen * weight : (seen >= 0.25 ? 10 : seen * 10) - hide.size * 0.5 - (flat ? 0.6 : 0) + seen * weight;
+    return {view, hide: [...hide], seen, rank};
   });
   return plans.reduce((best, p) => (p.rank > best.rank ? p : best));
 }
