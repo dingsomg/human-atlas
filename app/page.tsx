@@ -44,7 +44,7 @@ export default function Home(){
  const [savedScenes,setSavedScenes]=useState<SavedScene[]>([]);
  const [sceneName,setSceneName]=useState('');
 
- useEffect(()=>{const abort=new AbortController();setProgress(0);setError('');setAtlas(null);setChosen(null);setDetails(false);setState({...initial,visible:DEFAULT_VISIBLE,clipping:DEFAULT_CLIPPING});fetch('/models/atlas.json',{signal:abort.signal}).then(r=>{if(!r.ok)throw new Error('The anatomy catalogue could not be loaded.');return r.json();}).then(data=>setAtlas(data as Atlas)).catch(e=>{if(e.name!=='AbortError')setError(e.message);});return()=>abort.abort();},[]);
+ useEffect(()=>{const abort=new AbortController();setProgress(0);setError('');setAtlas(null);setChosen(null);setDetails(false);setState(s=>({...initial,theme:s.theme,visible:DEFAULT_VISIBLE,clipping:DEFAULT_CLIPPING}));fetch('/models/atlas.json',{signal:abort.signal}).then(r=>{if(!r.ok)throw new Error('The anatomy catalogue could not be loaded.');return r.json();}).then(data=>setAtlas(data as Atlas)).catch(e=>{if(e.name!=='AbortError')setError(e.message);});return()=>abort.abort();},[]);
 
  useEffect(()=>{getSavedScenes().then(setSavedScenes);},[]);
 
