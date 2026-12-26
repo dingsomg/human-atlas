@@ -444,7 +444,7 @@ export default function AnatomyScene({atlas,state,onSelect,onProgress,onError}:P
 
   const clock=new T.Clock();let lastExtent=-1;
   const animate=()=>{
-   if(disposed)return;frame=requestAnimationFrame(animate);const dt=Math.min(clock.getDelta(),.05),s=latest.current;
+   if(disposed)return;frame=requestAnimationFrame(animate);const dt=Math.min(clock.getDelta(),.1),s=latest.current;
    const theme=s.theme??'dark';
    if(theme!==lastTheme){
     if(theme==='dark'){
