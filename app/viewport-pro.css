@@ -356,15 +356,14 @@
   fill: #38bdf8;
 }
 
-.callout-pill {
+button.callout-pill {
   position: absolute;
   pointer-events: auto;
   max-width: 158px;
   padding: 3px 9px;
   border-radius: 999px;
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 600;
-  letter-spacing: 0.01em;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -375,7 +374,12 @@
   backdrop-filter: blur(8px);
 }
 
-:root[data-theme='light'] .callout-pill {
+:root[data-theme='dark'] button.callout-pill:hover {
+  background: #1e3a4c;
+  color: #f1f5f9;
+}
+
+:root[data-theme='light'] button.callout-pill {
   background: rgba(255, 255, 255, 0.94);
   color: #0f172a;
   border: 1px solid rgba(15, 118, 110, 0.35);

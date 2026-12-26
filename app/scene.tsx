@@ -383,48 +383,50 @@ export default function AnatomyScene({atlas,state,onSelect,onProgress,onError}:P
    caliperBadge.hidden=false;
   };
 
+  const partIndex=new Map(atlas.parts.map((p,i)=>[p.id,i]));
+  const landmarks=['brain','heart','liver','stomach','left kidney','right kidney','trachea','spleen','pancreas','aorta','diaphragm','urinary bladder','left femur'].flatMap(name=>{
+   const c=atlas.concepts.find(c=>c.name.toLowerCase()===name);
+   return c?[{id:c.id,name:name.charAt(0).toUpperCase()+name.slice(1),parts:c.elements.flatMap(id=>partIndex.get(id)??[])}]:[];
+  });
   const renderCallouts=(s:SceneState)=>{
    calloutSvg.innerHTML='';
    calloutLabelsHost.innerHTML='';
    if(!s.showLabels||s.concealNames)return;
    const w=el.clientWidth,h=el.clientHeight;
    calloutSvg.setAttribute('viewBox',`0 0 ${w} ${h}`);
-   const candidateIndices:number[]=[];
-   const seenNames=new Set<string>();
-   if(s.selected.length>0){
-    atlas.parts.forEach((p,i)=>{
-     if(s.selected.includes(p.id)&&data[i*4+3]>.5&&!seenNames.has(p.name)){
-      seenNames.add(p.name);candidateIndices.push(i);
-     }
-    });
-   }else{
-    const landmarks=['brain','cerebellum','heart','liver','stomach','trachea','aorta','spleen','pancreas','diaphragm','left kidney','right kidney','left femur'];
-    for(const lm of landmarks){
-     const idx=atlas.parts.findIndex((p,i)=>p.name.toLowerCase()===lm&&data[i*4+3]>.5);
-     if(idx>=0&&!seenNames.has(atlas.parts[idx].name)){
-      seenNames.add(atlas.parts[idx].name);candidateIndices.push(idx);
-     }
+   // Middle of the visible pieces, so organs made of many pieces get one label.
+   const middle=(ids:Iterable<number>)=>{
+    const lo=new T.Vector3(Infinity,Infinity,Infinity),hi=new T.Vector3(-Infinity,-Infinity,-Infinity),v=new T.Vector3();
+    for(const i of ids){
+     if(!(data[i*4+3]>.5))continue;
+     for(const corner of atlas.parts[i].bounds){v.set(corner[0]+data[i*4],corner[1]+data[i*4+1],corner[2]+data[i*4+2]);lo.min(v);hi.max(v);}
     }
-   }
-   const placedBoxes:{x:number;y:number;w:number;h:number}[]=[];
-   for(const i of candidateIndices.slice(0,10)){
-    projected.copy(centers[i]).add(new T.Vector3(data[i*4],data[i*4+1],data[i*4+2])).project(camera);
-    if(projected.z<-1||projected.z>1)continue;
+    return lo.x===Infinity?null:lo.add(hi).multiplyScalar(.5);
+   };
+   const items:{id:string;name:string;ax:number;ay:number}[]=[],seenNames=new Set<string>();
+   const add=(id:string,name:string,point:T.Vector3|null)=>{
+    if(!point||seenNames.has(name))return;
+    projected.copy(point).project(camera);
+    if(projected.z<-1||projected.z>1)return;
     const ax=(projected.x+1)*w/2,ay=(1-projected.y)*h/2;
-    if(ax<20||ax>w-20||ay<60||ay>h-90)continue;
-    const rightSide=ax>=w*0.5;
-    let lx=rightSide?Math.min(w-170,ax+48):Math.max(18,ax-168);
+    if(ax<20||ax>w-20||ay<60||ay>h-90)return;
+    seenNames.add(name);items.push({id,name,ax,ay});
+   };
+   if(s.selected.length>0){
+    const chosen=new Set(s.selected);
+    atlas.parts.forEach((p,i)=>{if(items.length<10&&chosen.has(p.id))add(p.id,p.name,middle([i]));});
+   }else for(const mark of landmarks.slice(0,w<768?6:landmarks.length))add(mark.id,mark.name,middle(mark.parts));
+   // Placing labels from top to bottom keeps their lines from crossing.
+   items.sort((a,b)=>a.ay-b.ay);
+   const placedBoxes:{x:number;y:number}[]=[],lw=150,lh=26;
+   for(const {id,name,ax,ay} of items){
+    const rightSide=ax>=w*0.5,lx=rightSide?Math.min(w-170,ax+48):Math.max(18,ax-198);
     let ly=Math.max(78,Math.min(h-115,ay-14));
-    const lw=150,lh=26;
-    for(let tries=0;tries<6;tries++){
-     const collides=placedBoxes.some(b=>!(lx+lw<b.x||lx>b.x+b.w||ly+lh<b.y||ly>b.y+b.h));
-     if(!collides)break;
-     ly+=30;
-    }
-    placedBoxes.push({x:lx,y:ly,w:lw,h:lh});
+    for(let tries=0;tries<12&&placedBoxes.some(b=>Math.abs(lx-b.x)<=lw&&Math.abs(ly-b.y)<=lh);tries++)ly+=30;
+    placedBoxes.push({x:lx,y:ly});
     const line=document.createElementNS('http://www.w3.org/2000/svg','line');
     line.setAttribute('x1',`${ax}`);line.setAttribute('y1',`${ay}`);
-    line.setAttribute('x2',`${rightSide?lx:lx+lw}`);line.setAttribute('y2',`${ly+13}`);
+    line.setAttribute('x2',`${rightSide?lx:lx+lw}`);line.setAttribute('y2',`${ly+12}`);
     line.setAttribute('class','callout-line');
     calloutSvg.appendChild(line);
     const dot=document.createElementNS('http://www.w3.org/2000/svg','circle');
@@ -434,10 +436,10 @@ export default function AnatomyScene({atlas,state,onSelect,onProgress,onError}:P
     const pill=document.createElement('button');
     pill.type='button';
     pill.className='callout-pill';
-    pill.textContent=atlas.parts[i].name;
-    pill.style.left=`${lx}px`;
+    pill.textContent=name;
+    if(rightSide)pill.style.left=`${lx}px`;else pill.style.right=`${w-lx-lw}px`;
     pill.style.top=`${ly}px`;
-    pill.onclick=()=>select.current(atlas.parts[i].id);
+    pill.onclick=()=>select.current(id);
     calloutLabelsHost.appendChild(pill);
    }
   };

@@ -75,7 +75,10 @@ export default function Home(){
  const choosePart=(id:string)=>{
   setLastClickedPartId(id);
   setClickSeq(n=>n+1);
-  const p=parts.get(id);if(!p||concealNames)return;
+  if(concealNames)return;
+  const p=parts.get(id);
+  // Labels can name a whole organ, which has its own id.
+  if(!p){const c=atlas?.concepts.find(c=>c.id===id);if(c){if(studyMode)setStudyPick(c);else choose(c);}return;}
   // While studying, name the structure without disturbing the lesson.
   if(studyMode){setStudyPick({id:p.conceptId,name:p.name,elements:[id]});return;}
   setChosen({id:p.conceptId,name:p.name,elements:[id]});
