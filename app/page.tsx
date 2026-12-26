@@ -13,7 +13,6 @@ import StudyPanel, {type StudyFocusRequest, type StudyMode} from './study-panel'
 import {findSpatialNeighbors,getDossier} from './anatomy-dossier';
 import {createCard,deleteSceneBookmark,getSavedScenes,getStructureNote,saveCard,saveSceneBookmark,saveStructureNote,type SavedScene} from './study-db';
 import {DEFAULT_CLIPPING,DEFAULT_VISIBLE,SYSTEMS,EXPLANATIONS,explanation,type Atlas,type ClippingState,type Concept,type SceneState,type StudioTheme,type SystemId,type View} from './anatomy';
-import './viewport-pro.css';
 
 const initial:SceneState={explode:0,visible:DEFAULT_VISIBLE,selected:[],hiddenIds:[],isolate:false,ghost:false,showLabels:false,measureMode:false,snapshotSeq:0,theme:'dark',clipping:DEFAULT_CLIPPING,pathwayRoutes:[],lesionPoint:null,focusPoint:null,view:'three-quarter',rotate:false,reset:0};
 

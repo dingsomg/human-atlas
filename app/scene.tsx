@@ -271,7 +271,7 @@ export default function AnatomyScene({atlas,state,onSelect,onProgress,onError}:P
    flyActive=true;dirty=true;
   };
   const fit=(view:string,extent=0,instant=false)=>{
-   const mobile=el.clientWidth<768,study=latest.current.studyOpen?freeArea(latest.current):null,normalDistance=study?Math.max(1.86*el.clientHeight/study.height,.86*el.clientWidth/study.width/camera.aspect)/(2*Math.tan(T.MathUtils.degToRad(camera.fov/2))):mobile?Math.max(4.5,1.8*el.clientHeight/Math.max(160,el.clientHeight-350)/(2*Math.tan(T.MathUtils.degToRad(camera.fov/2)))):4.2;
+   const mobile=el.clientWidth<768,study=latest.current.studyOpen?freeArea(latest.current):null,normalDistance=study?Math.max(1.86*el.clientHeight/study.height,.86*el.clientWidth/study.width/camera.aspect)/(2*Math.tan(T.MathUtils.degToRad(camera.fov/2))):mobile?Math.max(4.5,1.8*el.clientHeight/Math.max(160,el.clientHeight-(el.clientWidth>el.clientHeight?262:350))/(2*Math.tan(T.MathUtils.degToRad(camera.fov/2)))):4.2;
    const reservedHeight=mobile?350:270;const availableAspect=Math.max(.35,(el.clientWidth-(mobile?40:340))/Math.max(160,el.clientHeight-reservedHeight));const atlasDistance=Math.max(packingHeight,packingWidth/availableAspect)/(2*Math.tan(T.MathUtils.degToRad(camera.fov/2)))*(el.clientHeight/Math.max(160,el.clientHeight-reservedHeight))*1.08;
    const distance=T.MathUtils.lerp(normalDistance,Math.max(.2,atlasDistance),extent);if(extent>.8)view='front';
    const direction=viewDirection(view);

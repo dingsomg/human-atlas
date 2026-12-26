@@ -759,6 +759,12 @@ h1 .edition {
   }
 }
 
+@media (max-width: 480px) {
+  h1 .edition {
+    display: none;
+  }
+}
+
 @media (max-width: 767px) {
   .view-controls button {
     width: auto;
