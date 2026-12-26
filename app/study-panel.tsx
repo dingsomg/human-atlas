@@ -1,4 +1,4 @@
-import {useEffect, useMemo, useState} from 'react';
+import {useEffect, useMemo, useRef, useState} from 'react';
 import {
   BookOpen,
   CheckCircle2,
@@ -21,6 +21,7 @@ import {
 import {Button} from '@/components/ui/button';
 import {Badge} from '@/components/ui/badge';
 import {
+  EXPLANATIONS,
   SYSTEMS,
   explanation,
   type Atlas,
@@ -75,15 +76,18 @@ interface QuizQuestion {
   choices: Concept[];
 }
 
+const QUIZ_LABELS: Record<string, string> = {'pin-drop': 'Pin-Drop', 'visual-id': 'Visual ID', 'bell-ringer': 'OSCE 30s'};
+
 interface Props {
   atlas: Atlas;
-  mode: StudyMode;
+  /** Null while the panel is closed. It stays mounted so progress is kept. */
+  mode: StudyMode | null;
   onChangeMode: (next: StudyMode) => void;
   selectedConcept: Concept | null;
-  selectedSystem: SystemId | null;
   lastClickedPartId: string | null;
   clickSeq: number;
   onFocus: (req: StudyFocusRequest) => void;
+  onConceal: (hidden: boolean) => void;
   onClose: () => void;
 }
 
@@ -102,10 +106,31 @@ function shuffle<T>(items: T[]): T[] {
   return out;
 }
 
-function buildSystemDeckConcepts(atlas: Atlas, system: SystemId | 'all', limit = 15): Concept[] {
+// Catalogue groupings such as "Region of wall of heart" are not things a learner would be asked to name.
+const GROUPING = /^(region|segment|cardinal segment|set|subdivision|zone|part|branch|trunk of branch) of /i;
+
+const hasProfile = (name: string) => getDossier(name) !== null || EXPLANATIONS[name.toLowerCase()] !== undefined;
+
+const capitalise = (name: string) => name.charAt(0).toUpperCase() + name.slice(1);
+
+/** Blanks out the answer where a clinical description would give it away. */
+function maskName(text: string, name: string): string {
+  return name
+    .replace(/^(left|right) /i, '')
+    .split(/\s+/)
+    .filter(w => w.length > 3 && !/^(gland|artery|vein|nerve|muscle|bone)$/i.test(w))
+    .reduce((out, w) => out.replace(new RegExp(`\\b${w.slice(0, Math.max(4, w.length - 2))}\\w*`, 'gi'), '_____'), text);
+}
+
+function buildSystemDeckConcepts(
+  atlas: Atlas,
+  system: SystemId | 'all',
+  limit = 15,
+  accept: (c: Concept) => boolean = () => true
+): Concept[] {
   const partMap = new Map(atlas.parts.map(p => [p.id, p]));
   const eligible = atlas.concepts.filter(c => {
-    if (c.elements.length === 0) return false;
+    if (c.elements.length === 0 || GROUPING.test(c.name) || !accept(c)) return false;
     if (system === 'all') return true;
     const p = partMap.get(c.elements[0]);
     return p?.system === system;
@@ -132,17 +157,17 @@ export default function StudyPanel({
   mode,
   onChangeMode,
   selectedConcept,
-  selectedSystem,
   lastClickedPartId,
   clickSeq,
   onFocus,
+  onConceal,
   onClose,
 }: Props) {
   const [activeLesson, setActiveLesson] = useState<LessonModule>(LESSONS[0]);
   const [stepIdx, setStepIdx] = useState(0);
 
   const [clinicalTab, setClinicalTab] = useState<'lesions' | 'pathways'>('lesions');
-  const [activeLesion, setActiveLesion] = useState<LesionCase | null>(null);
+  const [activeLesion, setActiveLesion] = useState<LesionCase>(LESION_CASES[0]);
   const [activePathway, setActivePathway] = useState<AnatomicalPathway>(PATHWAYS[0]);
   const [pathwayStepIdx, setPathwayStepIdx] = useState(0);
 
@@ -164,8 +189,14 @@ export default function StudyPanel({
   const [elapsedSec, setElapsedSec] = useState(0);
   const [stationSecLeft, setStationSecLeft] = useState(30);
   const [history, setHistory] = useState<QuizAttempt[]>([]);
+  const [deckNotice, setDeckNotice] = useState('');
+  const nextQuestionTimer = useRef(0);
+  const body = useRef<HTMLDivElement>(null);
+  const open = mode !== null;
 
+  // Cards can be added from the details panel, so reload whenever the suite opens.
   useEffect(() => {
+    if (!open) return;
     let active = true;
     Promise.all([getAllCards(), getStudyStreak(), getQuizHistory()]).then(
       ([loadedCards, loadedStreak, loadedHistory]) => {
@@ -178,7 +209,9 @@ export default function StudyPanel({
     return () => {
       active = false;
     };
-  }, []);
+  }, [open]);
+
+  useEffect(() => () => window.clearTimeout(nextQuestionTimer.current), []);
 
   useEffect(() => {
     if (mode !== 'quiz' || questions.length === 0 || quizDone) return;
@@ -193,17 +226,15 @@ export default function StudyPanel({
       return;
     }
     const id = window.setInterval(() => {
-      setStationSecLeft(prev => {
-        if (prev <= 1) {
-          const currentQ = questions[qIdx];
-          if (currentQ) advanceQuiz(false, currentQ);
-          return 30;
-        }
-        return prev - 1;
-      });
+      setStationSecLeft(prev => Math.max(0, prev - 1));
     }, 1000);
     return () => window.clearInterval(id);
   }, [mode, quizType, questions, qIdx, quizDone, feedback]);
+
+  useEffect(() => {
+    if (stationSecLeft > 0 || feedback !== null || quizDone || !questions[qIdx]) return;
+    advanceQuiz(false, questions[qIdx]);
+  }, [stationSecLeft]);
 
   useEffect(() => {
     if (mode !== 'lessons') return;
@@ -235,19 +266,36 @@ export default function StudyPanel({
     });
   }, [mode, clinicalTab, activePathway, pathwayStepIdx, atlas]);
 
-  const focusLesion = (c: LesionCase) => {
-    setActiveLesion(c);
-    const ids = resolveClinicalTarget(atlas, c);
+  useEffect(() => {
+    if (mode !== 'clinical' || clinicalTab !== 'lesions') return;
     onFocus({
-      selected: ids,
-      visible: c.systems,
+      selected: resolveClinicalTarget(atlas, activeLesion),
+      visible: activeLesion.systems,
       isolate: false,
       ghost: true,
-      view: c.view,
-      lesionPoint: c.anchor,
-      focusPoint: {anchor: c.anchor, distance: c.distance},
+      view: activeLesion.view,
+      lesionPoint: activeLesion.anchor,
+      focusPoint: {anchor: activeLesion.anchor, distance: activeLesion.distance},
     });
-  };
+  }, [mode, clinicalTab, activeLesion, atlas]);
+
+  // Show the current exam question, including after returning from another tab.
+  useEffect(() => {
+    const q = questions[qIdx];
+    if (mode !== 'quiz' || quizDone || !q) return;
+    const tagged = quizType !== 'pin-drop';
+    onFocus({
+      selected: tagged ? q.concept.elements : [],
+      visible: [q.system],
+      isolate: tagged,
+      ghost: false,
+      view: tagged ? 'three-quarter' : 'front',
+    });
+  }, [mode, questions, qIdx, quizDone]);
+
+  useEffect(() => {
+    body.current?.scrollTo({top: 0});
+  }, [mode, clinicalTab, activeLesion, activePathway, pathwayStepIdx, activeLesson, stepIdx, qIdx]);
 
   const stats = useMemo(() => computeStudyStats(cards), [cards]);
 
@@ -255,8 +303,9 @@ export default function StudyPanel({
     const now = Date.now();
     return cards
       .filter(c => (deckSystem === 'all' || c.system === deckSystem) && c.due <= now)
+      .filter(c => cardStyle === 'visual-3d' || hasProfile(c.name))
       .sort((a, b) => a.due - b.due);
-  }, [cards, deckSystem]);
+  }, [cards, deckSystem, cardStyle]);
 
   const currentCard = dueQueue[0] ?? null;
 
@@ -276,10 +325,20 @@ export default function StudyPanel({
 
   const handleSeedDeck = async (sys: SystemId | 'all') => {
     const existingIds = new Set(cards.map(c => c.conceptId));
-    const concepts = buildSystemDeckConcepts(atlas, sys, 12);
-    const newCards = concepts
-      .filter(c => !existingIds.has(c.id))
-      .map(c => createCard(c.id, c.name, getConceptSystem(atlas, c), c.elements));
+    const recall = cardStyle === 'clinical-recall';
+    const newCards = buildSystemDeckConcepts(
+      atlas,
+      sys,
+      12,
+      c => !existingIds.has(c.id) && (!recall || hasProfile(c.name))
+    ).map(c => createCard(c.id, c.name, getConceptSystem(atlas, c), c.elements));
+    setDeckNotice(
+      newCards.length === 0
+        ? recall
+          ? 'No more structures with a clinical profile in this system. Try All Systems or 3D Visual ID.'
+          : 'Every structure in this system is already in your deck.'
+        : ''
+    );
     if (newCards.length === 0) return;
     await saveCardsBulk(newCards);
     setCards(await getAllCards());
@@ -298,11 +357,11 @@ export default function StudyPanel({
   };
 
   const handleAddSelectedCard = async () => {
-    if (!selectedConcept || !selectedSystem) return;
+    if (!selectedConcept) return;
     const card = createCard(
       selectedConcept.id,
       selectedConcept.name,
-      selectedSystem,
+      getConceptSystem(atlas, selectedConcept),
       selectedConcept.elements
     );
     await saveCard(card);
@@ -334,13 +393,24 @@ export default function StudyPanel({
   };
 
   const startQuiz = () => {
+    window.clearTimeout(nextQuestionTimer.current);
     const pool = buildSystemDeckConcepts(atlas, quizSystem, 40);
-    const shuffled = [...pool].sort(() => Math.random() - 0.5);
+    const shuffled = shuffle(pool);
     const picked = shuffled.slice(0, Math.min(8, shuffled.length));
     const qs: QuizQuestion[] = picked.map(concept => {
-      const distractors = shuffled.filter(c => c.id !== concept.id).slice(0, 3);
-      const choices = [concept, ...distractors].sort(() => Math.random() - 0.5);
-      return {concept, system: getConceptSystem(atlas, concept), choices};
+      const system = getConceptSystem(atlas, concept);
+      const own = new Set(concept.elements);
+      // Wrong answers come from the same system and never share a piece with the right one.
+      const used = new Set([concept.name.toLowerCase()]);
+      const distractors: Concept[] = [];
+      for (const c of [...buildSystemDeckConcepts(atlas, system, 24), ...shuffled]) {
+        const name = c.name.toLowerCase();
+        if (distractors.length === 3) break;
+        if (used.has(name) || c.elements.some(id => own.has(id))) continue;
+        used.add(name);
+        distractors.push(c);
+      }
+      return {concept, system, choices: shuffle([concept, ...distractors])};
     });
     setQuestions(qs);
     setQIdx(0);
@@ -351,27 +421,6 @@ export default function StudyPanel({
     setStartedAt(Date.now());
     setElapsedSec(0);
     setStationSecLeft(30);
-
-    if (qs[0]) {
-      const first = qs[0];
-      if (quizType === 'visual-id' || quizType === 'bell-ringer') {
-        onFocus({
-          selected: first.concept.elements,
-          visible: [first.system],
-          isolate: true,
-          ghost: false,
-          view: 'three-quarter',
-        });
-      } else {
-        onFocus({
-          selected: [],
-          visible: [first.system],
-          isolate: false,
-          ghost: false,
-          view: 'front',
-        });
-      }
-    }
   };
 
   const advanceQuiz = (wasCorrect: boolean, currentQ: QuizQuestion) => {
@@ -390,7 +439,7 @@ export default function StudyPanel({
       });
     }
 
-    window.setTimeout(() => {
+    nextQuestionTimer.current = window.setTimeout(() => {
       const nextIdx = qIdx + 1;
       if (nextIdx >= questions.length) {
         setQuizDone(true);
@@ -411,24 +460,7 @@ export default function StudyPanel({
       setQIdx(nextIdx);
       setFeedback(null);
       setStationSecLeft(30);
-      const nextQ = questions[nextIdx];
-      if (quizType === 'visual-id' || quizType === 'bell-ringer') {
-        onFocus({
-          selected: nextQ.concept.elements,
-          visible: [nextQ.system],
-          isolate: true,
-          ghost: false,
-          view: 'three-quarter',
-        });
-      } else {
-        onFocus({
-          selected: [],
-          visible: [nextQ.system],
-          isolate: false,
-          ghost: false,
-        });
-      }
-    }, 950);
+    }, wasCorrect ? 950 : 2600);
   };
 
   useEffect(() => {
@@ -450,36 +482,73 @@ export default function StudyPanel({
 
   const currentStep = activeLesson.steps[stepIdx];
   const currentQuestion = questions[qIdx];
-  const currentCardDossier = currentCard ? getDossier(currentCard.name, currentCard.system) : null;
+  const currentCardDossier = currentCard ? getDossier(currentCard.name) : null;
   const heatmapEntries = Object.entries(stats.bySystem).filter(([, v]) => v.total > 0);
   const currentPathStep = activePathway.steps[pathwayStepIdx];
 
+  const endQuiz = () => {
+    window.clearTimeout(nextQuestionTimer.current);
+    setQuestions([]);
+    setFeedback(null);
+  };
+
+  const testing =
+    (mode === 'quiz' && questions.length > 0 && !quizDone && feedback === null) ||
+    (mode === 'flashcards' && currentCard !== null && !flipped);
+  useEffect(() => {
+    onConceal(testing);
+  }, [testing]);
+
+  const lessonIdx = LESSONS.indexOf(activeLesson);
+  const pathwayIdx = PATHWAYS.indexOf(activePathway);
+  const caseIdx = LESION_CASES.indexOf(activeLesion);
+  const lastStep = stepIdx >= activeLesson.steps.length - 1;
+  const lastStation = pathwayStepIdx >= activePathway.steps.length - 1;
+  const pickLesson = (l: LessonModule) => {
+    setActiveLesson(l);
+    setStepIdx(0);
+  };
+  const pickPathway = (p: AnatomicalPathway) => {
+    setActivePathway(p);
+    setPathwayStepIdx(0);
+  };
+  const nav =
+    mode === 'lessons'
+      ? {
+          back: stepIdx > 0 ? () => setStepIdx(stepIdx - 1) : null,
+          next: !lastStep
+            ? () => setStepIdx(stepIdx + 1)
+            : LESSONS[lessonIdx + 1]
+              ? () => pickLesson(LESSONS[lessonIdx + 1])
+              : null,
+          label: lastStep && LESSONS[lessonIdx + 1] ? 'Next lesson' : 'Next',
+        }
+      : mode === 'clinical' && clinicalTab === 'pathways'
+        ? {
+            back: pathwayStepIdx > 0 ? () => setPathwayStepIdx(pathwayStepIdx - 1) : null,
+            next: !lastStation
+              ? () => setPathwayStepIdx(pathwayStepIdx + 1)
+              : PATHWAYS[pathwayIdx + 1]
+                ? () => pickPathway(PATHWAYS[pathwayIdx + 1])
+                : null,
+            label: lastStation && PATHWAYS[pathwayIdx + 1] ? 'Next pathway' : 'Next',
+          }
+        : mode === 'clinical'
+          ? {
+              back: caseIdx > 0 ? () => setActiveLesion(LESION_CASES[caseIdx - 1]) : null,
+              next: LESION_CASES[caseIdx + 1] ? () => setActiveLesion(LESION_CASES[caseIdx + 1]) : null,
+              label: 'Next case',
+            }
+          : null;
+
+  if (!mode) return null;
+
   return (
     <aside
-      className="glass"
+      className="study-panel glass"
       aria-label="Study suite"
-      style={{
-        position: 'fixed',
-        top: 86,
-        right: 24,
-        bottom: 96,
-        width: 'min(410px, calc(100vw - 32px))',
-        zIndex: 35,
-        display: 'flex',
-        flexDirection: 'column',
-        borderRadius: 18,
-        padding: 16,
-        overflow: 'hidden',
-      }}
     >
-      <div
-        style={{
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          marginBottom: 10,
-        }}
-      >
+      <div className="study-header">
         <div style={{display: 'flex', alignItems: 'center', gap: 8}}>
           <GraduationCap size={17} />
           <strong style={{fontSize: 14, letterSpacing: '0.01em'}}>Study Studio</strong>
@@ -503,24 +572,20 @@ export default function StudyPanel({
             size="sm"
             variant={mode === id ? 'default' : 'ghost'}
             onClick={() => onChangeMode(id)}
-            style={{height: 32, padding: '0 6px', fontSize: 12, gap: 5}}
           >
             <Icon size={13} /> {label}
           </Button>
         ))}
       </div>
 
-      <div style={{flex: 1, overflowY: 'auto', paddingRight: 2, display: 'flex', flexDirection: 'column', gap: 12}}>
+      <div className="study-body" ref={body}>
         {mode === 'clinical' && (
           <>
             <div style={{display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6}}>
               <Button
                 size="sm"
                 variant={clinicalTab === 'lesions' ? 'default' : 'outline'}
-                onClick={() => {
-                  setClinicalTab('lesions');
-                  if (activeLesion) focusLesion(activeLesion);
-                }}
+                onClick={() => setClinicalTab('lesions')}
               >
                 Lesion Simulator
               </Button>
@@ -531,75 +596,55 @@ export default function StudyPanel({
 
             {clinicalTab === 'lesions' ? (
               <>
-                {activeLesion && (
-                  <div className="study-surface-strong" style={{padding: 13, borderRadius: 12, display: 'flex', flexDirection: 'column', gap: 8}}>
-                    <Badge variant="secondary" style={{alignSelf: 'flex-start'}}>3D Lesion Beacon Active</Badge>
-                    <p style={{fontSize: 12.5, lineHeight: 1.48}}>{activeLesion.presentation}</p>
-                    <div style={{padding: 10, borderRadius: 10, background: 'rgba(56,189,248,0.12)', borderLeft: '3px solid #38bdf8'}}>
-                      <div style={{fontSize: 11, fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.06em', color: '#38bdf8', marginBottom: 3}}>
-                        {activeLesion.localization}
-                      </div>
-                      <p style={{fontSize: 12.5, lineHeight: 1.48}}>{activeLesion.mechanism}</p>
-                    </div>
-                    {activeLesion.modelNote && (
-                      <p style={{fontSize: 12.5, lineHeight: 1.48, opacity: 0.8}}>Model note: {activeLesion.modelNote}</p>
-                    )}
-                  </div>
-                )}
-
-                <div style={{display: 'flex', flexDirection: 'column', gap: 6}}>
-                  {LESION_CASES.map(c => (
-                    <Button
-                      key={c.id}
-                      variant={activeLesion?.id === c.id ? 'default' : 'outline'}
-                      size="sm"
-                      onClick={() => focusLesion(c)}
-                      style={{justifyContent: 'flex-start', textAlign: 'left', height: 'auto', padding: '8px 10px'}}
-                    >
-                      <span style={{fontSize: 12.5}}>{c.title}</span>
-                    </Button>
+                <select
+                  aria-label="Clinical case"
+                  className="study-select"
+                  value={activeLesion.id}
+                  onChange={e => setActiveLesion(LESION_CASES.find(c => c.id === e.target.value) ?? activeLesion)}
+                >
+                  {LESION_CASES.map((c, i) => (
+                    <option key={c.id} value={c.id}>
+                      {i + 1}. {c.title}
+                    </option>
                   ))}
-                </div>
+                </select>
+                <article className="study-card">
+                  <span className="study-meta">
+                    Case {caseIdx + 1} of {LESION_CASES.length}
+                  </span>
+                  <h3>{activeLesion.title}</h3>
+                  <p>{activeLesion.presentation}</p>
+                  <div className="study-callout">
+                    <div className="study-callout-label">{activeLesion.localization}</div>
+                    <p>{activeLesion.mechanism}</p>
+                  </div>
+                  {activeLesion.modelNote && <p className="study-note">Model note: {activeLesion.modelNote}</p>}
+                </article>
               </>
             ) : (
               <>
-                <div style={{display: 'flex', flexWrap: 'wrap', gap: 6}}>
+                <select
+                  aria-label="Pathway"
+                  className="study-select"
+                  value={activePathway.id}
+                  onChange={e => pickPathway(PATHWAYS.find(p => p.id === e.target.value) ?? activePathway)}
+                >
                   {PATHWAYS.map(p => (
-                    <Button
-                      key={p.id}
-                      size="sm"
-                      variant={activePathway.id === p.id ? 'default' : 'outline'}
-                      onClick={() => {
-                        setActivePathway(p);
-                        setPathwayStepIdx(0);
-                      }}
-                    >
+                    <option key={p.id} value={p.id}>
                       {p.category}: {p.name}
-                    </Button>
+                    </option>
                   ))}
-                </div>
-
+                </select>
                 {currentPathStep && (
-                  <div className="study-surface-strong" style={{padding: 14, borderRadius: 12, display: 'flex', flexDirection: 'column', gap: 10}}>
-                    <Badge variant="secondary" style={{alignSelf: 'flex-start'}}>
-                      Station {pathwayStepIdx + 1} / {activePathway.steps.length} · 3D Flow Active
-                    </Badge>
-                    <h4 style={{fontSize: 15, fontWeight: 700}}>{currentPathStep.title}</h4>
-                    <p style={{fontSize: 13, lineHeight: 1.52}}>{currentPathStep.note}</p>
-                    {currentPathStep.modelNote && (
-                      <p style={{fontSize: 12.5, lineHeight: 1.48, opacity: 0.8}}>Model note: {currentPathStep.modelNote}</p>
-                    )}
-                  </div>
+                  <article className="study-card">
+                    <span className="study-meta">
+                      Station {pathwayStepIdx + 1} of {activePathway.steps.length}
+                    </span>
+                    <h3>{currentPathStep.title}</h3>
+                    <p>{currentPathStep.note}</p>
+                    {currentPathStep.modelNote && <p className="study-note">Model note: {currentPathStep.modelNote}</p>}
+                  </article>
                 )}
-
-                <div style={{display: 'flex', justifyContent: 'space-between', gap: 8, marginTop: 'auto', paddingTop: 8}}>
-                  <Button variant="outline" disabled={pathwayStepIdx === 0} onClick={() => setPathwayStepIdx(i => Math.max(0, i - 1))}>
-                    <ChevronLeft size={16} /> Previous
-                  </Button>
-                  <Button disabled={pathwayStepIdx >= activePathway.steps.length - 1} onClick={() => setPathwayStepIdx(i => Math.min(activePathway.steps.length - 1, i + 1))}>
-                    Next <ChevronRight size={16} />
-                  </Button>
-                </div>
               </>
             )}
           </>
@@ -607,54 +652,37 @@ export default function StudyPanel({
 
         {mode === 'lessons' && (
           <>
-            <div style={{display: 'flex', flexWrap: 'wrap', gap: 6}}>
+            <select
+              aria-label="Lesson"
+              className="study-select"
+              value={activeLesson.id}
+              onChange={e => pickLesson(LESSONS.find(l => l.id === e.target.value) ?? activeLesson)}
+            >
               {LESSONS.map(l => (
-                <Button
-                  key={l.id}
-                  variant={activeLesson.id === l.id ? 'default' : 'outline'}
-                  size="sm"
-                  onClick={() => {
-                    setActiveLesson(l);
-                    setStepIdx(0);
-                  }}
-                >
+                <option key={l.id} value={l.id}>
                   {l.category}
-                </Button>
+                </option>
               ))}
-            </div>
-
-            <div className="study-surface" style={{padding: 12, borderRadius: 12}}>
-              <div style={{display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6}}>
-                <Badge variant="secondary">
-                  Step {stepIdx + 1} / {activeLesson.steps.length}
-                </Badge>
-                <span style={{fontSize: 12, opacity: 0.78}}>{activeLesson.durationMin} min</span>
-              </div>
-              <h3 style={{fontSize: 15, fontWeight: 600, marginBottom: 6}}>{activeLesson.title}</h3>
-              <p style={{fontSize: 12.5, opacity: 0.85, lineHeight: 1.45}}>{activeLesson.description}</p>
-            </div>
-
-            {currentStep && (
-              <div className="study-surface-strong" style={{padding: 14, borderRadius: 12, display: 'flex', flexDirection: 'column', gap: 10}}>
-                <h4 style={{fontSize: 15, fontWeight: 700}}>{currentStep.title}</h4>
-                <p style={{fontSize: 13, lineHeight: 1.55}}>{currentStep.summary}</p>
-                <div style={{padding: 10, borderRadius: 10, background: 'rgba(56,189,248,0.12)', borderLeft: '3px solid #38bdf8'}}>
-                  <div style={{fontSize: 11, fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.06em', marginBottom: 4, color: '#38bdf8'}}>
-                    Clinical Correlation
-                  </div>
-                  <p style={{fontSize: 12.5, lineHeight: 1.5}}>{currentStep.clinicalRelevance}</p>
-                </div>
+            </select>
+            {stepIdx === 0 && (
+              <div className="study-intro">
+                <strong>{activeLesson.title}</strong>
+                <p>{activeLesson.description}</p>
               </div>
             )}
-
-            <div style={{display: 'flex', justifyContent: 'space-between', gap: 8, marginTop: 'auto', paddingTop: 8}}>
-              <Button variant="outline" disabled={stepIdx === 0} onClick={() => setStepIdx(i => Math.max(0, i - 1))}>
-                <ChevronLeft size={16} /> Previous
-              </Button>
-              <Button disabled={stepIdx >= activeLesson.steps.length - 1} onClick={() => setStepIdx(i => Math.min(activeLesson.steps.length - 1, i + 1))}>
-                Next <ChevronRight size={16} />
-              </Button>
-            </div>
+            {currentStep && (
+              <article className="study-card">
+                <span className="study-meta">
+                  Step {stepIdx + 1} of {activeLesson.steps.length} · {activeLesson.durationMin} min lesson
+                </span>
+                <h3>{currentStep.title}</h3>
+                <p>{currentStep.summary}</p>
+                <div className="study-callout">
+                  <div className="study-callout-label">Clinical correlation</div>
+                  <p>{currentStep.clinicalRelevance}</p>
+                </div>
+              </article>
+            )}
           </>
         )}
 
@@ -663,21 +691,21 @@ export default function StudyPanel({
             <div style={{display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 6}}>
               <div className="study-surface" style={{padding: 8, borderRadius: 10, textAlign: 'center'}}>
                 <div style={{fontSize: 16, fontWeight: 700}}>{stats.dueCount}</div>
-                <div style={{fontSize: 10.5, opacity: 0.78}}>Due</div>
+                <div style={{fontSize: 11.5, opacity: 0.85}}>Due</div>
               </div>
               <div className="study-surface" style={{padding: 8, borderRadius: 10, textAlign: 'center'}}>
                 <div style={{fontSize: 16, fontWeight: 700, display: 'inline-flex', alignItems: 'center', gap: 3}}>
                   <Flame size={13} /> {streak}
                 </div>
-                <div style={{fontSize: 10.5, opacity: 0.78}}>Streak</div>
+                <div style={{fontSize: 11.5, opacity: 0.85}}>Streak</div>
               </div>
               <div className="study-surface" style={{padding: 8, borderRadius: 10, textAlign: 'center'}}>
-                <div style={{fontSize: 16, fontWeight: 700}}>{stats.retentionRate}%</div>
-                <div style={{fontSize: 10.5, opacity: 0.78}}>Retention</div>
+                <div style={{fontSize: 16, fontWeight: 700}}>{stats.totalReviews > 0 ? `${stats.retentionRate}%` : '–'}</div>
+                <div style={{fontSize: 11.5, opacity: 0.85}}>Retention</div>
               </div>
               <div className="study-surface" style={{padding: 8, borderRadius: 10, textAlign: 'center'}}>
                 <div style={{fontSize: 16, fontWeight: 700}}>{stats.masteredCount}</div>
-                <div style={{fontSize: 10.5, opacity: 0.78}}>Mastered</div>
+                <div style={{fontSize: 11.5, opacity: 0.85}}>Mastered</div>
               </div>
             </div>
 
@@ -696,7 +724,10 @@ export default function StudyPanel({
                 className="study-select"
                 style={{flex: 1}}
                 value={deckSystem}
-                onChange={e => setDeckSystem(e.target.value as SystemId | 'all')}
+                onChange={e => {
+                  setDeckSystem(e.target.value as SystemId | 'all');
+                  setDeckNotice('');
+                }}
               >
                 <option value="all">All Systems ({cards.length})</option>
                 {SYSTEMS.map(s => (
@@ -713,9 +744,11 @@ export default function StudyPanel({
               </Button>
             </div>
 
-            {selectedConcept && selectedSystem && (
-              <Button size="sm" variant="outline" onClick={handleAddSelectedCard}>
-                + Add selected ({selectedConcept.name}) to deck
+            {deckNotice && <p className="study-note" role="status">{deckNotice}</p>}
+
+            {selectedConcept && !cards.some(c => c.conceptId === selectedConcept.id) && (
+              <Button size="sm" variant="outline" className="study-wrap" onClick={handleAddSelectedCard}>
+                + Add {selectedConcept.name} to deck
               </Button>
             )}
 
@@ -734,9 +767,12 @@ export default function StudyPanel({
                   <div style={{display: 'flex', flexDirection: 'column', gap: 6}}>
                     <div style={{fontSize: 12, opacity: 0.78}}>Which structure matches this functional/clinical profile?</div>
                     <p style={{fontSize: 13, lineHeight: 1.5}}>
-                      {currentCardDossier
-                        ? `${currentCardDossier.functionSummary} ${currentCardDossier.clinicalPearl}`
-                        : explanation(currentCard.name, currentCard.system)}
+                      {maskName(
+                        currentCardDossier
+                          ? `${currentCardDossier.functionSummary} ${currentCardDossier.clinicalPearl}`
+                          : explanation(currentCard.name, currentCard.system),
+                        currentCard.name
+                      )}
                     </p>
                   </div>
                 )}
@@ -745,8 +781,8 @@ export default function StudyPanel({
                   <Button onClick={handleRevealCard}>Reveal Answer & 3D Target</Button>
                 ) : (
                   <>
-                    <div style={{padding: 12, borderRadius: 10, background: 'rgba(56,189,248,0.12)', borderLeft: '3px solid #38bdf8'}}>
-                      <div style={{fontSize: 16, fontWeight: 700, marginBottom: 2}}>{currentCard.name}</div>
+                    <div className="study-callout">
+                      <div style={{fontSize: 16, fontWeight: 700, marginBottom: 2}}>{capitalise(currentCard.name)}</div>
                       {currentCardDossier && (
                         <div style={{fontSize: 12, fontStyle: 'italic', opacity: 0.85, marginBottom: 4}}>
                           {currentCardDossier.latin} · {currentCardDossier.region}
@@ -774,7 +810,7 @@ export default function StudyPanel({
                           style={{display: 'flex', flexDirection: 'column', height: 'auto', padding: '6px 4px', gap: 2}}
                         >
                           <span style={{fontSize: 12}}>{label}</span>
-                          <span style={{fontSize: 10, opacity: 0.78}}>{previewIntervalLabel(currentCard, rating)}</span>
+                          <span style={{fontSize: 11, opacity: 0.85}}>{previewIntervalLabel(currentCard, rating)}</span>
                         </Button>
                       ))}
                     </div>
@@ -785,8 +821,10 @@ export default function StudyPanel({
               <div className="study-surface" style={{padding: 16, borderRadius: 12, textAlign: 'center'}}>
                 <p style={{fontSize: 13, marginBottom: 10}}>
                   {cards.length === 0
-                    ? 'Generate 12 real BodyParts3D cards from any system to start spaced-repetition review.'
-                    : 'All due cards reviewed for this system.'}
+                    ? 'Generate 12 cards from any system to start spaced-repetition review.'
+                    : cardStyle === 'clinical-recall'
+                      ? 'No clinical recall cards are due. Add more structures that have a clinical profile.'
+                      : 'All due cards reviewed for this system.'}
                 </p>
                 <Button size="sm" onClick={() => handleSeedDeck(deckSystem)}>
                   <Sparkles size={14} /> Generate Deck Cards
@@ -836,7 +874,7 @@ export default function StudyPanel({
                     <div style={{fontSize: 12, opacity: 0.78}}>Completed in {elapsedSec}s</div>
                     {missed.length > 0 && (
                       <div style={{display: 'flex', flexDirection: 'column', gap: 6, marginTop: 6}}>
-                        <div style={{fontSize: 12, fontWeight: 600}}>Click a missed structure to fly camera:</div>
+                        <div style={{fontSize: 12, fontWeight: 600}}>Review the ones you missed:</div>
                         {missed.map(m => (
                           <Button
                             key={m.concept.id}
@@ -851,7 +889,7 @@ export default function StudyPanel({
                               })
                             }
                           >
-                            Review: {m.concept.name}
+                            {capitalise(m.concept.name)}
                           </Button>
                         ))}
                       </div>
@@ -908,7 +946,7 @@ export default function StudyPanel({
                         }}
                       >
                         <span>
-                          {h.mode} · {h.system}
+                          {QUIZ_LABELS[h.mode] ?? h.mode} · {SYSTEMS.find(x => x.id === h.system)?.name ?? 'All systems'}
                         </span>
                         <strong>
                           {h.score}/{h.total} ({h.durationSec}s)
@@ -925,7 +963,7 @@ export default function StudyPanel({
                     <Badge variant="secondary">
                       {quizType === 'bell-ringer' ? `Station ${qIdx + 1} / ${questions.length}` : `Q ${qIdx + 1} / ${questions.length}`}
                     </Badge>
-                    <span style={{fontSize: 12, display: 'inline-flex', alignItems: 'center', gap: 4, color: quizType === 'bell-ringer' && stationSecLeft <= 8 ? '#ef4444' : undefined, fontWeight: quizType === 'bell-ringer' ? 700 : 500}}>
+                    <span style={{fontSize: 12, display: 'inline-flex', alignItems: 'center', gap: 4, color: quizType === 'bell-ringer' && stationSecLeft <= 8 ? 'var(--danger)' : undefined, fontWeight: quizType === 'bell-ringer' ? 700 : 500}}>
                       {quizType === 'bell-ringer' ? <><Timer size={13} /> {stationSecLeft}s left</> : <><Clock size={13} /> {elapsedSec}s</>} · Score {score}
                     </span>
                   </div>
@@ -933,13 +971,13 @@ export default function StudyPanel({
                   {quizType === 'pin-drop' ? (
                     <>
                       <div style={{fontSize: 13, opacity: 0.82}}>Click this structure directly on the 3D body:</div>
-                      <div style={{fontSize: 17, fontWeight: 700}}>{currentQuestion.concept.name}</div>
+                      <div style={{fontSize: 17, fontWeight: 700}}>{capitalise(currentQuestion.concept.name)}</div>
                     </>
                   ) : (
                     <>
                       <div style={{fontSize: 13.5, fontWeight: 600}}>
                         {quizType === 'bell-ringer'
-                          ? 'OSCE Bell-Ringer: Identify the tagged 3D structure before the buzzer!'
+                          ? 'OSCE Bell-Ringer: Identify the tagged 3D structure before time runs out.'
                           : 'Which structure is isolated in the 3D viewport?'}
                       </div>
                       <div style={{display: 'flex', flexDirection: 'column', gap: 6}}>
@@ -949,9 +987,10 @@ export default function StudyPanel({
                             variant="outline"
                             disabled={feedback !== null}
                             onClick={() => advanceQuiz(ch.id === currentQuestion.concept.id, currentQuestion)}
-                            style={{justifyContent: 'flex-start', textAlign: 'left'}}
+                            className="study-wrap study-choice"
+                            data-result={feedback && ch.id === currentQuestion.concept.id ? 'answer' : undefined}
                           >
-                            {ch.name}
+                            {capitalise(ch.name)}
                           </Button>
                         ))}
                       </div>
@@ -975,11 +1014,11 @@ export default function StudyPanel({
                       }}
                     >
                       {feedback === 'correct' ? <CheckCircle2 size={16} /> : <XCircle size={16} />}
-                      {feedback === 'correct' ? 'Correct!' : `Target was ${currentQuestion.concept.name}`}
+                      {feedback === 'correct' ? 'Correct' : `This is the ${currentQuestion.concept.name.toLowerCase()}`}
                     </div>
                   )}
 
-                  <Button variant="ghost" size="sm" onClick={() => setQuestions([])}>
+                  <Button variant="ghost" size="sm" onClick={endQuiz}>
                     <RotateCcw size={14} /> End Exam
                   </Button>
                 </div>
@@ -988,6 +1027,17 @@ export default function StudyPanel({
           </>
         )}
       </div>
+
+      {nav && (
+        <div className="study-nav">
+          <Button variant="outline" disabled={!nav.back} onClick={() => nav.back?.()}>
+            <ChevronLeft size={16} /> Previous
+          </Button>
+          <Button disabled={!nav.next} onClick={() => nav.next?.()}>
+            {nav.label} <ChevronRight size={16} />
+          </Button>
+        </div>
+      )}
     </aside>
   );
 }

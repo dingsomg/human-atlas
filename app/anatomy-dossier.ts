@@ -1,4 +1,4 @@
-import type {Atlas, Part, SystemId} from './anatomy';
+import type {Atlas, Part} from './anatomy';
 
 export interface ClinicalDossier {
   latin: string;
@@ -292,14 +292,24 @@ const DOSSIERS: Record<string, ClinicalDossier> = {
   },
 };
 
-export function getDossier(name: string, system: SystemId): ClinicalDossier | null {
-  const key = name.toLowerCase().trim();
-  if (DOSSIERS[key]) return DOSSIERS[key];
-  for (const [k, v] of Object.entries(DOSSIERS)) {
-    if (key.includes(k)) return v;
-  }
-  void system;
-  return null;
+/** Named structures that share an entry under a different heading. */
+const DOSSIER_ALIASES: [RegExp, string][] = [
+  [/^(common|internal|external) carotid artery$/, 'carotid'],
+  [/^(superior|inferior) vena cava$/, 'vena cava'],
+  [/^(ascending aorta|arch of aorta|descending aorta|descending thoracic aorta|thoracic aorta|abdominal aorta)$/, 'aorta'],
+  [/^(superior|inferior) branch of (left |right )?oculomotor nerve$/, 'oculomotor nerve'],
+];
+
+/**
+ * Matches whole structures only. A partial match would give the hypothalamus the
+ * thalamus entry, or tibialis anterior the tibia entry.
+ */
+export function getDossier(name: string): ClinicalDossier | null {
+  const key = name.toLowerCase().trim().replace(/^(left|right) /, '');
+  const direct = DOSSIERS[key] ?? DOSSIERS[key.replace(/ gland$/, '')];
+  if (direct) return direct;
+  const alias = DOSSIER_ALIASES.find(([pattern]) => pattern.test(key));
+  return alias ? DOSSIERS[alias[1]] : null;
 }
 
 export interface SpatialNeighbor {

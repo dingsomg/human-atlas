@@ -65,6 +65,7 @@ export interface StudyStats {
   totalCards: number;
   dueCount: number;
   masteredCount: number;
+  totalReviews: number;
   retentionRate: number;
   bySystem: Record<string, {total: number; mastered: number; due: number}>;
 }
@@ -384,6 +385,7 @@ export function computeStudyStats(cards: StudyCard[], now = Date.now()): StudySt
     totalCards: cards.length,
     dueCount,
     masteredCount,
+    totalReviews,
     retentionRate,
     bySystem,
   };

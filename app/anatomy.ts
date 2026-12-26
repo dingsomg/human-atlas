@@ -27,7 +27,7 @@ export interface AnchorPoint {part:string;at:[number,number,number]}
 export interface FocusPoint {anchor:AnchorPoint;distance:number}
 /** One continuous direction of flow. Branching pathways use several routes. */
 export interface PathwayRoute {color:string;points:AnchorPoint[];stations:AnchorPoint[]}
-export interface SceneState {inspectorOpen?:boolean;explode:number;visible:SystemId[];selected:string[];hiddenIds?:string[];isolate:boolean;ghost?:boolean;showLabels?:boolean;measureMode?:boolean;snapshotSeq?:number;theme?:StudioTheme;clipping?:ClippingState;pathwayRoutes?:PathwayRoute[];lesionPoint?:AnchorPoint|null;focusPoint?:FocusPoint|null;view:View;rotate:boolean;reset:number}
+export interface SceneState {inspectorOpen?:boolean;studyOpen?:boolean;/** Hides hover names and labels while the learner is being tested. */concealNames?:boolean;explode:number;visible:SystemId[];selected:string[];hiddenIds?:string[];isolate:boolean;ghost?:boolean;showLabels?:boolean;measureMode?:boolean;snapshotSeq?:number;theme?:StudioTheme;clipping?:ClippingState;pathwayRoutes?:PathwayRoute[];lesionPoint?:AnchorPoint|null;focusPoint?:FocusPoint|null;view:View;rotate:boolean;reset:number}
 export const DEFAULT_VISIBLE:SystemId[] = ['cardiac','sensory','skeletal','muscular','arterial','venous','nervous','respiratory','digestive','urinary','lymphatic','endocrine','reproductive','connective'];
 export const DEFAULT_CLIPPING:ClippingState = {sagittal:null,coronal:null,transverse:null};
 export const EXPLANATIONS:Record<string,string> = {
