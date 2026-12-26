@@ -158,8 +158,17 @@ function buildSystemDeckConcepts(
   accept: (c: Concept) => boolean = () => true
 ): Concept[] {
   const partMap = new Map(atlas.parts.map(p => [p.id, p]));
+  const partConcepts = new Set(atlas.parts.map(p => p.conceptId));
+  const partNames = new Set(atlas.parts.map(p => p.name.toLowerCase()));
+  // Keep structures the model actually names, alone or as a left/right pair, not terms like "organ chamber".
+  const named = (c: Concept) => {
+    const name = c.name.toLowerCase();
+    return (
+      partConcepts.has(c.id) || partNames.has(name) || (partNames.has(`left ${name}`) && partNames.has(`right ${name}`))
+    );
+  };
   const eligible = atlas.concepts.filter(c => {
-    if (c.elements.length === 0 || GROUPING.test(c.name) || !accept(c)) return false;
+    if (c.elements.length === 0 || GROUPING.test(c.name) || !named(c) || !accept(c)) return false;
     if (system === 'all') return true;
     const p = partMap.get(c.elements[0]);
     return p?.system === system;
@@ -863,7 +872,7 @@ export default function StudyPanel({
                         </span>
                       </div>
                       <div style={{height: 6, borderRadius: 999, background: 'rgba(148,163,184,0.2)', overflow: 'hidden'}}>
-                        <div style={{height: '100%', width: `${Math.max(4, pct)}%`, background: sys?.color ?? '#38bdf8'}} />
+                        <div style={{height: '100%', width: `${pct}%`, background: sys?.color ?? '#38bdf8'}} />
                       </div>
                     </div>
                   );
