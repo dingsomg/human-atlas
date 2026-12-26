@@ -1,6 +1,6 @@
 # Human Atlas 3D
 
-An interactive 3D human anatomy explorer and medical study suite built with React, Three.js, and shadcn/ui. Dissect the BodyParts3D adult male reference into **2,234 individually selectable meshes**, explore **15 anatomical systems**, and search **3,432 named concepts**—with 100% local persistence in IndexedDB and zero external API keys.
+An interactive 3D human anatomy explorer and medical study suite built with React, Three.js, and shadcn/ui. Dissect an adult male reference body into **3,175 individually selectable meshes**, explore **15 anatomical systems**, and search **4,806 named concepts**—with 100% local persistence in IndexedDB and zero external API keys.
 
 ## Features
 
@@ -16,7 +16,7 @@ An interactive 3D human anatomy explorer and medical study suite built with Reac
 - **Structured Clinical Dossiers**: 35+ high-yield structures with Latin names, regions, blood supply, innervation, functional summaries, clinical pearls, 6 nearest 3D spatial neighbors, Web Speech audio pronunciation, and personal local study notes.
 - **3D Lesion Simulator & Interactive Pathway Tracer**: Localize classic clinical vignettes directly on the 3D body and trace systemic arterial flow, corticospinal motor tracts, and hepatobiliary-portal pathways station by station.
 - **Spaced-Repetition Flashcards (SM-2)**: 3D Visual ID and Clinical Recall modes with next-interval previews, daily study streak, System Mastery Heatmap, and 1-click **Anki CSV export**.
-- **3D Practical & OSCE Bell-Ringer Exams**: Timed 3D Pin-Drop, Visual ID, and 30-second/station OSCE Bell-Ringer practical exams with missed-structure camera review.
+- **3D Practical Exams**: Click-to-find, name-it, and timed exams on about 1,600 structures at three difficulty levels. Test the whole body, any mix of 12 sections and their topics, or an exact list of structures, then practise the ones you missed.
 
 ## Run locally
 
@@ -40,8 +40,8 @@ npm run build
 
 ## Anatomy data
 
-The viewer uses **BodyParts3D 4.0**, an adult male reference anatomy licensed **CC BY 4.0**. Full credits, source links, and adaptation details are in [ATTRIBUTION.md](public/ATTRIBUTION.md). This is an educational explorer, not a diagnostic or surgical tool.
+The viewer uses **BodyParts3D 4.0**, an adult male reference anatomy licensed **CC BY 4.0**, plus 941 pieces adapted from **Z-Anatomy**, licensed **CC BY-SA 4.0**, that fill gaps such as peripheral nerves, brainstem nuclei and ligaments. The added pieces were aligned to the BodyParts3D body by computer and have not been reviewed by an anatomist. Full credits, source links, and adaptation details are in [ATTRIBUTION.md](public/ATTRIBUTION.md). This is an educational explorer, not a diagnostic or surgical tool.
 
 ## License
 
-Original application code is released under the [MIT License](LICENSE). **The anatomy data has its own CC BY 4.0 license**; preserve the attribution when redistributing it.
+Original application code is released under the [MIT License](LICENSE). **The anatomy data has its own licenses**: CC BY 4.0 for BodyParts3D, and CC BY-SA 4.0 for the adapted Z-Anatomy geometry in `public/models/body-15` and `body-16`. Preserve the attribution when redistributing it, and share adaptations of the Z-Anatomy geometry under the same license.

@@ -21,6 +21,9 @@ export interface QuizAttempt {
   timestamp: number;
   mode: 'pin-drop' | 'visual-id' | 'bell-ringer';
   system: SystemId | 'all';
+  level?: 'easy' | 'medium' | 'hard';
+  /** What was tested, such as "Bones" or "Whole body". */
+  scope?: string;
   score: number;
   total: number;
   durationSec: number;

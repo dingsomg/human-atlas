@@ -6,9 +6,10 @@ import {mergeGeometries} from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import {createExplosionLayout} from './explosion-layout';
 import {decodeModelResponse} from './model-download';
 import {PointerTap} from './pointer-tap';
-import {SYSTEMS,type AnchorPoint,type Atlas,type PathwayRoute,type SceneState} from './anatomy';
+import {planView} from './exam-view';
+import {SYSTEMS,type AnchorPoint,type Atlas,type PathwayRoute,type SceneState,type View} from './anatomy';
 
-interface Props {atlas:Atlas;state:SceneState;onSelect:(id:string)=>void;onProgress:(n:number)=>void;onError:(s:string)=>void}
+interface Props {atlas:Atlas;state:SceneState;onSelect:(id:string)=>void;/** Reports the side chosen for an exam question and how many covering pieces were hidden. */onQuizView?:(view:View,hidden:number)=>void;onProgress:(n:number)=>void;onError:(s:string)=>void}
 
 const TISSUE_PBR:Record<string,{roughness:number;metalness:number;clearcoat:number;clearcoatRoughness:number;sheen:number;sheenRoughness:number}>={
  skeletal:{roughness:.76,metalness:.02,clearcoat:.08,clearcoatRoughness:.6,sheen:.22,sheenRoughness:.7},
@@ -28,13 +29,12 @@ const TISSUE_PBR:Record<string,{roughness:number;metalness:number;clearcoat:numb
  integumentary:{roughness:.68,metalness:.01,clearcoat:.05,clearcoatRoughness:.7,sheen:.18,sheenRoughness:.75},
 };
 
-export default function AnatomyScene({atlas,state,onSelect,onProgress,onError}:Props){
- const host=useRef<HTMLDivElement>(null),latest=useRef(state),select=useRef(onSelect);
- latest.current=state;select.current=onSelect;
+export default function AnatomyScene({atlas,state,onSelect,onQuizView,onProgress,onError}:Props){
+ const host=useRef<HTMLDivElement>(null),latest=useRef(state),select=useRef(onSelect),quizView=useRef(onQuizView);
+ latest.current=state;select.current=onSelect;quizView.current=onQuizView;
  useEffect(()=>{
   const el=host.current!;let disposed=false,frame=0,dirty=true,ready=false,lastView='',lastReset=-1,lastStudyOpen=false,lastIsolate='',layoutKey='',amount=0;
   let lastState:SceneState|null=null;
-  let lastGhostActive=false;
   let lastClipKey='';
   let lastTheme='';
   let lastHoverCheck=0;
@@ -45,7 +45,7 @@ export default function AnatomyScene({atlas,state,onSelect,onProgress,onError}:P
 
   const abort=new AbortController();
   let renderer:T.WebGLRenderer;
-  try{renderer=new T.WebGLRenderer({antialias:true,alpha:false,preserveDrawingBuffer:true,powerPreference:'high-performance'});}catch{onError('This browser could not start the 3D viewer. Please try a browser with WebGL enabled.');return;}
+  try{renderer=new T.WebGLRenderer({antialias:true,alpha:false,stencil:true,preserveDrawingBuffer:true,powerPreference:'high-performance'});}catch{onError('This browser could not start the 3D viewer. Please try a browser with WebGL enabled.');return;}
   renderer.setPixelRatio(Math.min(devicePixelRatio,innerWidth<768?1.5:2));renderer.setClearColor('#0b1119');renderer.outputColorSpace=T.SRGBColorSpace;renderer.toneMapping=T.ACESFilmicToneMapping;renderer.toneMappingExposure=1.18;renderer.localClippingEnabled=true;el.appendChild(renderer.domElement);
   renderer.domElement.setAttribute('aria-label','Interactive human anatomy. Drag to orbit, pinch or scroll to zoom, and tap a structure to inspect it.');
   const scene=new T.Scene(),camera=new T.PerspectiveCamera(34,1,.005,100),controls=new OrbitControls(camera,renderer.domElement);
@@ -97,8 +97,9 @@ export default function AnatomyScene({atlas,state,onSelect,onProgress,onError}:P
   el.appendChild(caliperBadge);
 
   const width=T.MathUtils.ceilPowerOfTwo(atlas.parts.length),data=new Float32Array(width*4),partTexture=new T.DataTexture(data,width,1,T.RGBAFormat,T.FloatType);partTexture.needsUpdate=true;
+  // Red channel: 1 selected, 2 wrong, 3 right, 4 asked about (in quarters of 255). Green: under the pointer. Blue: opacity of a faded piece, or 0 when solid.
   const selectedData=new Uint8Array(width*4),selectionTexture=new T.DataTexture(selectedData,width,1);selectionTexture.needsUpdate=true;
-  const materials:T.MeshPhysicalMaterial[]=[],materialSystems:string[]=[],ghostUniforms:{value:number}[]=[],geometries:T.BufferGeometry[]=[],pickers:(T.Mesh|undefined)[]=[],centers=atlas.parts.map(p=>new T.Vector3().fromArray(p.bounds[0]).add(new T.Vector3().fromArray(p.bounds[1])).multiplyScalar(.5));
+  const materials:T.MeshPhysicalMaterial[]=[],geometries:T.BufferGeometry[]=[],pickers:(T.Mesh|undefined)[]=[],centers=atlas.parts.map(p=>new T.Vector3().fromArray(p.bounds[0]).add(new T.Vector3().fromArray(p.bounds[1])).multiplyScalar(.5));
   const offsets:T.Vector3[]=[],bounds=atlas.parts.map(p=>new T.Box3(new T.Vector3().fromArray(p.bounds[0]),new T.Vector3().fromArray(p.bounds[1])));
   let packingWidth=1,packingHeight=1;
 
@@ -126,6 +127,7 @@ export default function AnatomyScene({atlas,state,onSelect,onProgress,onError}:P
   let lastLesionKey='';
   let lesionPulse=0;
 
+  const partIndex=new Map(atlas.parts.map((p,i)=>[p.id,i]));
   const partIndexByName=new Map<string,number>(atlas.parts.map((p,i)=>[p.name,i]));
   const anchorPosition=(anchor:AnchorPoint)=>{
    const point=new T.Vector3().fromArray(anchor.at),i=partIndexByName.get(anchor.part);
@@ -183,7 +185,52 @@ export default function AnatomyScene({atlas,state,onSelect,onProgress,onError}:P
    for(const t of targets){const dx=Math.max(t.left-x,0,x-t.right),dy=Math.max(t.top-y,0,y-t.bottom),distance=Math.hypot(dx,dy);if(distance>radius)continue;const candidate=distance+Math.hypot(t.x-x,t.y-y)*.025;if(candidate<score){score=candidate;best=t.index;}}
    return best;
   };
-  const materialFor=(system:string)=>{
+  // The structure asked about in a naming question glows in a colour no tissue has. It is set with the theme.
+  const askColor={value:new T.Color()},askGlow={value:0};
+  /**
+   * The structure asked about, and the answer once it is shown, also get an outline drawn over everything else. A
+   * nerve two pixels wide, or one lying behind the ribs, is otherwise easy to miss. The stencil keeps every pixel to
+   * a single layer: the mask marks the shape, the ring fills only around it and the fill tints only inside it, lightly,
+   * so the shading that gives the structure its form still shows.
+   */
+  const outlineView={value:new T.Vector2(1,1)},outlineGrow={value:2.6};
+  const outlineTint={ask:{value:new T.Color()},right:{value:new T.Color()}};
+  const outlineMaterial=(pass:'mask'|'ring'|'fill',kind:'ask'|'right')=>new T.ShaderMaterial({
+   uniforms:{tint:outlineTint[kind],strength:{value:pass==='ring'?.95:.16},viewport:outlineView,grow:outlineGrow},
+   defines:pass==='ring'?{RING:''}:{},
+   vertexShader:'#include <clipping_planes_pars_vertex>\n#ifdef RING\nattribute vec2 shift; uniform vec2 viewport; uniform float grow;\n#endif\nvoid main() {\n vec4 mvPosition = modelViewMatrix * vec4(position, 1.0);\n #include <clipping_planes_vertex>\n gl_Position = projectionMatrix * mvPosition;\n #ifdef RING\n gl_Position.xy += shift * grow * 2.0 / viewport * gl_Position.w;\n #endif\n}',
+   fragmentShader:'uniform vec3 tint; uniform float strength;\n#include <clipping_planes_pars_fragment>\nvoid main() {\n #include <clipping_planes_fragment>\n gl_FragColor = vec4(tint, strength);\n}',
+   side:T.DoubleSide,transparent:true,depthTest:false,depthWrite:false,colorWrite:pass!=='mask',clipping:true,toneMapped:false,
+   stencilWrite:true,stencilFunc:pass==='mask'?T.AlwaysStencilFunc:T.EqualStencilFunc,stencilRef:pass==='ring'?0:2,stencilZPass:pass==='mask'?T.ReplaceStencilOp:T.IncrementStencilOp,
+  });
+  const outlineMats={mask:outlineMaterial('mask','ask'),ask:{ring:outlineMaterial('ring','ask'),fill:outlineMaterial('fill','ask')},right:{ring:outlineMaterial('ring','right'),fill:outlineMaterial('fill','right')}};
+  // Sixteen copies nudged around two circles widen the shape by the same number of pixels whatever its normals are like.
+  const outlineShift=new T.InstancedBufferAttribute(new Float32Array(Array.from({length:16},(_,k)=>{const angle=k*Math.PI/4+(k<8?0:Math.PI/8),reach=k<8?1:.5;return [Math.cos(angle)*reach,Math.sin(angle)*reach];}).flat()),2);
+  const outlines:{group:T.Group;part:number}[]=[];let outlineKey='';
+  // Every outline shares buffers with the others, so they are always thrown away and rebuilt together.
+  const clearOutlines=()=>{outlines.splice(0).forEach(o=>{scene.remove(o.group);o.group.children.forEach(m=>(m as T.Mesh).geometry.dispose());});outlineKey='';};
+  const syncOutlines=(wanted:[number,'ask'|'right'][])=>{
+   // Past this many pieces an outline stops pointing at something and becomes clutter.
+   const list=wanted.length>60?[]:wanted,key=list.map(([part,kind])=>`${part}${kind[0]}`).join(',');
+   if(key!==outlineKey){
+    clearOutlines();outlineKey=key;
+    list.forEach(([part,kind])=>{
+     const source=pickers[part]?.geometry;if(!source)return;
+     const plain=new T.BufferGeometry(),ring=new T.InstancedBufferGeometry();
+     [plain,ring].forEach(g=>{g.setAttribute('position',source.getAttribute('position'));g.setIndex(source.getIndex());});
+     ring.setAttribute('shift',outlineShift);ring.instanceCount=16;
+     const group=new T.Group();
+     ([[outlineMats.mask,plain],[outlineMats[kind].ring,ring],[outlineMats[kind].fill,plain]] as const).forEach(([material,geometry],order)=>{const mesh=new T.Mesh(geometry,material);mesh.renderOrder=30+order;mesh.frustumCulled=false;group.add(mesh);});
+     scene.add(group);outlines.push({group,part});
+    });
+   }
+   outlines.forEach(o=>{o.group.position.set(data[o.part*4],data[o.part*4+1],data[o.part*4+2]);});
+  };
+  /**
+   * Solid pieces are drawn first and write depth, so they shade correctly. Faded pieces of the same system are
+   * drawn afterwards by a second mesh. The skin is always see-through and keeps a single pass.
+   */
+  const materialFor=(system:string,pass:'solid'|'faded'|'skin')=>{
    const pbr=TISSUE_PBR[system]??{roughness:.5,metalness:.05,clearcoat:.25,clearcoatRoughness:.35,sheen:.2,sheenRoughness:.5};
    const baseColor=SYSTEMS.find(s=>s.id===system)?.color??'#aebbb8';
    const m=new T.MeshPhysicalMaterial({
@@ -196,22 +243,25 @@ export default function AnatomyScene({atlas,state,onSelect,onProgress,onError}:P
     sheenRoughness:pbr.sheenRoughness,
     sheenColor:new T.Color(baseColor).lerp(new T.Color(0xffffff),.35),
     side:T.DoubleSide,
-    transparent:system==='integumentary',
-    opacity:system==='integumentary'?.12:1,
-    depthWrite:system!=='integumentary',
+    transparent:pass!=='solid',
+    opacity:pass==='skin'?.12:1,
+    depthWrite:pass==='solid',
    });
-   const ghostUniform={value:0};
-   ghostUniforms.push(ghostUniform);
+   if(pass!=='skin')m.defines={...m.defines,[pass==='solid'?'SOLID_PASS':'FADED_PASS']:''};
    m.onBeforeCompile=shader=>{
-    shader.uniforms.partState={value:partTexture};shader.uniforms.selectionState={value:selectionTexture};shader.uniforms.stateWidth={value:width};shader.uniforms.ghostMode=ghostUniform;
-    shader.vertexShader='attribute float partIndex; uniform sampler2D partState; uniform sampler2D selectionState; uniform float stateWidth; varying float partVisible; varying float partSelected;\n'+shader.vertexShader;
-    shader.vertexShader=shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nvec2 stateUv = vec2((partIndex + 0.5) / stateWidth, 0.5); vec4 state = texture2D(partState, stateUv); transformed += state.xyz; partVisible = state.w; partSelected = texture2D(selectionState, stateUv).r;');
-    shader.fragmentShader='uniform float ghostMode; varying float partVisible; varying float partSelected;\n'+shader.fragmentShader;
-    shader.fragmentShader=shader.fragmentShader.replace('#include <clipping_planes_fragment>','#include <clipping_planes_fragment>\nif (partVisible < 0.5) discard;');
-    shader.fragmentShader=shader.fragmentShader.replace('#include <color_fragment>','#include <color_fragment>\ndiffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.02, 0.42, 0.46), partSelected * 0.82);\nif (ghostMode > 0.5 && partSelected < 0.5) diffuseColor.a *= 0.13;');
-   };materials.push(m);materialSystems.push(system);return m;
+    shader.uniforms.partState={value:partTexture};shader.uniforms.selectionState={value:selectionTexture};shader.uniforms.stateWidth={value:width};shader.uniforms.askColor=askColor;shader.uniforms.askGlow=askGlow;
+    shader.vertexShader='attribute float partIndex; uniform sampler2D partState; uniform sampler2D selectionState; uniform float stateWidth; varying float partVisible; varying vec3 partMark;\n'+shader.vertexShader;
+    shader.vertexShader=shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nvec2 stateUv = vec2((partIndex + 0.5) / stateWidth, 0.5); vec4 state = texture2D(partState, stateUv); transformed += state.xyz; partVisible = state.w; partMark = texture2D(selectionState, stateUv).rgb;');
+    shader.fragmentShader='varying float partVisible; varying vec3 partMark; uniform vec3 askColor; uniform float askGlow;\n'+shader.fragmentShader;
+    shader.fragmentShader=shader.fragmentShader.replace('#include <clipping_planes_fragment>','#include <clipping_planes_fragment>\nif (partVisible < 0.5) discard;\n#ifdef SOLID_PASS\nif (partMark.b > 0.002) discard;\n#endif\n#ifdef FADED_PASS\nif (partMark.b <= 0.002) discard;\n#endif');
+    shader.fragmentShader=shader.fragmentShader.replace('#include <color_fragment>','#include <color_fragment>\nif (partMark.r > 0.875) { diffuseColor.rgb = mix(diffuseColor.rgb, askColor, 0.94); totalEmissiveRadiance += askColor * askGlow; }\nelse if (partMark.r > 0.625) diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.01, 0.5, 0.1), 0.88);\nelse if (partMark.r > 0.375) diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.72, 0.02, 0.02), 0.88);\nelse if (partMark.r > 0.125) diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.02, 0.42, 0.46), 0.82);\nelse if (partMark.g > 0.5) diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.05, 0.5, 0.95), 0.6);\nif (partMark.b > 0.002) diffuseColor.a *= partMark.b;');
+   };materials.push(m);return m;
   };
-  const mats=new Map(SYSTEMS.map(s=>[s.id,materialFor(s.id)]));
+  const mats=new Map(SYSTEMS.map(s=>[s.id as string,materialFor(s.id,s.id==='integumentary'?'skin':'solid')]));
+  const fadedMats=new Map(SYSTEMS.filter(s=>s.id!=='integumentary').map(s=>[s.id as string,materialFor(s.id,'faded')]));
+  const systemMeshes=new Map<string,{solid:T.Mesh[];faded:T.Mesh[]}>();
+  // Double-sided, so thin sheets can be clicked from behind too.
+  const pickMaterial=new T.MeshBasicMaterial({side:T.DoubleSide});
   let loaded=0;
   const loadChunk=async(ci:number)=>{
    const chunk=atlas.chunks[ci],compressed=!!chunk.gzip&&typeof DecompressionStream!=='undefined';const response=await fetch(compressed?chunk.gzip!:chunk.url,{signal:abort.signal});const buffer=await decodeModelResponse(response,chunk.bytes,compressed);if(disposed)return;
@@ -220,11 +270,17 @@ export default function AnatomyScene({atlas,state,onSelect,onProgress,onError}:P
     if(p.chunk!==ci)return;
     const g=new T.BufferGeometry();g.setAttribute('position',new T.BufferAttribute(new Float32Array(buffer,p.positions,p.vertexCount*3),3));
     g.setAttribute('normal',new T.BufferAttribute(new Int16Array(buffer,p.normals,p.vertexCount*3),3,true));g.setIndex(new T.BufferAttribute(new Uint32Array(buffer,p.indices,p.indexCount),1));
-    g.boundingBox=bounds[i].clone();g.computeBoundingSphere();const pick=new T.Mesh(g);pick.matrixAutoUpdate=false;pickers[i]=pick;geometries.push(g);
+    g.boundingBox=bounds[i].clone();g.computeBoundingSphere();const pick=new T.Mesh(g,pickMaterial);pick.matrixAutoUpdate=false;pickers[i]=pick;geometries.push(g);
     g.setAttribute('partIndex',new T.BufferAttribute(new Float32Array(p.vertexCount).fill(i),1));
     const list=groups.get(p.system)??[];list.push(g);groups.set(p.system,list);
    });
-   groups.forEach((gs,system)=>{const geometry=mergeGeometries(gs,false);if(!geometry)throw new Error('Could not assemble anatomy geometry.');geometries.push(geometry);const mesh=new T.Mesh(geometry,mats.get(system as never));mesh.frustumCulled=false;scene.add(mesh);});
+   groups.forEach((gs,system)=>{
+    const geometry=mergeGeometries(gs,false);if(!geometry)throw new Error('Could not assemble anatomy geometry.');geometries.push(geometry);
+    const list=systemMeshes.get(system)??{solid:[],faded:[]};systemMeshes.set(system,list);
+    const mesh=new T.Mesh(geometry,mats.get(system));mesh.frustumCulled=false;scene.add(mesh);list.solid.push(mesh);
+    const fadedMat=fadedMats.get(system);
+    if(fadedMat){const faded=new T.Mesh(geometry,fadedMat);faded.frustumCulled=false;faded.visible=false;scene.add(faded);list.faded.push(faded);}
+   });
    lastState=null;loaded++;onProgress(Math.round(loaded/atlas.chunks.length*100));dirty=true;
   };
   (async()=>{try{let cursor=0;await Promise.all(Array.from({length:3},async()=>{while(cursor<atlas.chunks.length){const i=cursor++;await loadChunk(i);}}));if(!disposed){ready=true;dirty=true;}}catch(e){if(!disposed)onError(e instanceof Error?e.message:'Could not load the anatomy.');}})();
@@ -249,6 +305,7 @@ export default function AnatomyScene({atlas,state,onSelect,onProgress,onError}:P
     else if(mobile){const sheet=rect('.detail-sheet'),header=rect('.identity');top=(header?.bottom??94)+16;bottom=(sheet?.top??h*.58-139)-16;}
     else{right=w-395;left=w>1100?285:25;}
    }
+   const banner=rect('.quiz-banner');if(banner)top=Math.max(top,banner.bottom+12);
    return {left,right,top,bottom,width:Math.max(150,right-left),height:Math.max(40,bottom-top)};
   };
   /** Centres the picture on the free area instead of behind the panels. */
@@ -260,6 +317,7 @@ export default function AnatomyScene({atlas,state,onSelect,onProgress,onError}:P
    view==='front'?new T.Vector3(0,.02,1):
    view==='back'?new T.Vector3(0,.02,-1):
    view==='side'?new T.Vector3(1,.02,0):
+   view==='right'?new T.Vector3(-1,.02,0):
    view==='top'?new T.Vector3(0,1,.08).normalize():
    view==='bottom'?new T.Vector3(0,-1,.08).normalize():
    new T.Vector3(.35,.06,1).normalize();
@@ -295,7 +353,75 @@ export default function AnatomyScene({atlas,state,onSelect,onProgress,onError}:P
    fit(view,extent,instant);
    if(s.focusPoint&&s.explode<.05&&!s.isolate)focusOn(s.focusPoint);
   };
-  const resize=()=>{layoutKey='';lastState=null;renderer.setPixelRatio(Math.min(devicePixelRatio,el.clientWidth<768||el.clientHeight<600?1.5:2));camera.aspect=el.clientWidth/el.clientHeight;camera.updateProjectionMatrix();renderer.setSize(el.clientWidth,el.clientHeight);reframe(latest.current.view,amount,true);};const observer=new ResizeObserver(resize);observer.observe(el);
+  /** Where the camera goes to fill the free area with a box. Without a view it keeps looking from the current side. */
+  const placement=(box:T.Box3,view:View|null)=>{
+   const center=box.getCenter(new T.Vector3()),size=box.getSize(new T.Vector3()),area=freeArea(latest.current);
+   const sideways=view==='side'||view==='right',vertical=view==='top'||view==='bottom';
+   const distance=Math.max(.07,Math.max((vertical?size.z:size.y)*el.clientHeight/area.height,(sideways?size.z:size.x)*el.clientWidth/area.width/camera.aspect,sideways?size.x:vertical?size.y:size.z)/(2*Math.tan(T.MathUtils.degToRad(camera.fov/2)))*1.35);
+   const direction=view===null?camera.position.clone().sub(controls.target).normalize():view==='three-quarter'?new T.Vector3(.2,.1,1).normalize():viewDirection(view).normalize();
+   return {area,center,distance,position:center.clone().addScaledVector(direction,distance)};
+  };
+  const flyTo=(box:T.Box3,view:View|null)=>{
+   const {area,center,distance,position}=placement(box,view);
+   centreOnFreeArea(area);controls.maxDistance=Math.max(40,distance*2);camGoalTarget.copy(center);camGoalPos.copy(position);flyActive=true;dirty=true;
+  };
+
+  // Exam questions
+  let quizKey='',quizBox:T.Box3|null=null,quizAim:View|null=null,quizFaded=false,hovered=-1,revealed=false,plannedAt=0;
+  const lifted=new Set<number>(),backdrop=new Set<number>(),answer=new Set<number>();
+  const indexOf=(ids:string[])=>ids.flatMap(id=>partIndex.get(id)??[]);
+  const boxOf=(ids:Iterable<number>)=>{const box=new T.Box3();for(const i of ids)box.union(bounds[i]);return box;};
+  /**
+   * Picks the part of the pool to frame. For finding, the picture stays wide and off-centre, so a small target can
+   * be clicked without its place being given away. For naming, it closes in on the highlighted structure.
+   */
+  const quizFrame=(pool:T.Box3,target:T.Box3,find:boolean,seed:string)=>{
+   const size=pool.getSize(new T.Vector3()),want=target.getSize(new T.Vector3()),centre=target.getCenter(new T.Vector3());
+   const widest=Math.max(size.x,size.y,size.z);
+   const frame=T.MathUtils.clamp((find?14:3.5)*Math.max(want.x,want.y,want.z),(find?.4:.2)*widest,widest);
+   if(frame>=widest)return pool;
+   let hash=7;for(const c of seed)hash=(hash*31+c.charCodeAt(0))%9973;
+   const half=new T.Vector3();
+   (['x','y','z'] as const).forEach((axis,k)=>{
+    half[axis]=Math.min(size[axis],frame)/2;
+    const shift=find?((hash>>k*3)%7-3)/3*half[axis]*.45:0;
+    const low=pool.min[axis]+half[axis],high=pool.max[axis]-half[axis];
+    centre[axis]=low>high?(low+high)/2:T.MathUtils.clamp(centre[axis]+shift,low,high);
+   });
+   return new T.Box3(centre.clone().sub(half),centre.clone().add(half));
+  };
+  const startQuestion=(quiz:NonNullable<SceneState['quiz']>,poolIds:string[])=>{
+   const pool=indexOf(poolIds),target=indexOf(quiz.elements),poolBox=boxOf(pool);
+   quizKey=quiz.key;lifted.clear();backdrop.clear();answer.clear();revealed=false;
+   target.forEach(i=>answer.add(i));indexOf(quiz.backdrop).forEach(i=>backdrop.add(i));
+   quizBox=quiz.aim||!quiz.find?quizFrame(poolBox,boxOf(target),quiz.find,quiz.key):poolBox;
+   const plan=planView(pickers,bounds,pool,target,view=>placement(quizBox!,view).position);
+   // For naming, a deep structure is shown through faded neighbours. For finding, the pieces covering it are hidden.
+   quizFaded=!quiz.find&&(plan.hide.length>0||plan.seen<.35);
+   if(quiz.find)plan.hide.forEach(i=>lifted.add(i));
+   quizAim=quiz.aim||!quiz.find?plan.view:null;plannedAt=performance.now();
+   quizView.current?.(quizAim??latest.current.view,lifted.size);
+  };
+  const setHovered=(index:number)=>{
+   if(index===hovered)return;
+   if(hovered>=0)selectedData[hovered*4+1]=0;
+   if(index>=0)selectedData[index*4+1]=255;
+   hovered=index;selectionTexture.needsUpdate=true;dirty=true;
+  };
+  const sideMarks=(['right','left'] as const).map(side=>{const mark=document.createElement('div');mark.className='side-mark';mark.textContent=`Body’s ${side}`;mark.hidden=true;el.appendChild(mark);return mark;});
+  /** Shows which side of the picture is the body's left and right, except when they line up in a side view. */
+  const renderSideMarks=(s:SceneState)=>{
+   if(!s.quiz||!quizBox){sideMarks.forEach(m=>{m.hidden=true;});return;}
+   const area=freeArea(s),centre=quizBox.getCenter(new T.Vector3()),reach=.1*camera.position.distanceTo(centre);
+   const xs=[-1,1].map(d=>(projected.copy(centre).setX(centre.x+d*reach).project(camera).x+1)*el.clientWidth/2);
+   const spread=xs[1]-xs[0],flat=Math.abs(spread)<reach*300;
+   sideMarks.forEach((mark,k)=>{
+    mark.hidden=flat;
+    const atRight=(k===1)===(spread>0);
+    mark.style.left=`${atRight?area.right:area.left}px`;mark.style.top=`${area.bottom}px`;mark.style.transform=`translate(${atRight?'-100%':'0'},-100%)`;
+   });
+  };
+  const resize=()=>{layoutKey='';lastState=null;renderer.setPixelRatio(Math.min(devicePixelRatio,el.clientWidth<768||el.clientHeight<600?1.5:2));camera.aspect=el.clientWidth/el.clientHeight;camera.updateProjectionMatrix();renderer.setSize(el.clientWidth,el.clientHeight);renderer.getDrawingBufferSize(outlineView.value);outlineGrow.value=2.6*renderer.getPixelRatio();if(!latest.current.quiz)reframe(latest.current.view,amount,true);dirty=true;};const observer=new ResizeObserver(resize);observer.observe(el);
   const raycaster=new T.Raycaster(),pointer=new T.Vector2(),tap=new PointerTap(),worldBox=new T.Box3(),hitPoint=new T.Vector3();
 
   const pickHit=(clientX:number,clientY:number):{index:number;point:T.Vector3|null}=>{
@@ -306,7 +432,7 @@ export default function AnatomyScene({atlas,state,onSelect,onProgress,onError}:P
    let bestPt:T.Vector3|null=null;
    const hasSolid=atlas.parts.some((p,i)=>p.system!=='integumentary'&&data[i*4+3]>.5);
    pickers.forEach((mesh,i)=>{
-    if(!mesh||data[i*4+3]<.5||(hasSolid&&atlas.parts[i].system==='integumentary'))return;
+    if(!mesh||data[i*4+3]<.5||backdrop.has(i)||(hasSolid&&atlas.parts[i].system==='integumentary'))return;
     worldBox.copy(bounds[i]).translate(mesh.position);
     if(!raycaster.ray.intersectBox(worldBox,hitPoint))return;
     const hits=raycaster.intersectObject(mesh,false);
@@ -315,10 +441,18 @@ export default function AnatomyScene({atlas,state,onSelect,onProgress,onError}:P
    return {index:found,point:bestPt};
   };
 
+  /** Looks in a ring around the pointer, so near misses on thin pieces still count. */
+  const pickNear=(x:number,y:number,radius:number,accept:(i:number)=>boolean)=>{
+   for(const r of [radius*.4,radius*.7,radius])for(let k=0;k<8;k++){
+    const i=pickHit(x+Math.cos(k*Math.PI/4)*r,y+Math.sin(k*Math.PI/4)*r).index;
+    if(i>=0&&accept(i))return i;
+   }
+   return -1;
+  };
   const down=(e:PointerEvent)=>{hover.hidden=true;tap.down(e.pointerId,e.clientX,e.clientY,e.pointerType==='touch'?12:5);};
   const move=(e:PointerEvent)=>{
    tap.move(e.pointerId,e.clientX,e.clientY);
-   if(e.buttons||e.pointerType==='touch'||!ready){hover.hidden=true;return;}
+   if(e.buttons||e.pointerType==='touch'||!ready){hover.hidden=true;setHovered(-1);return;}
    const rect=el.getBoundingClientRect(),x=e.clientX-rect.left,y=e.clientY-rect.top;
    let index=-1;
    if(amount>=.5){
@@ -329,6 +463,12 @@ export default function AnatomyScene({atlas,state,onSelect,onProgress,onError}:P
     lastHoverCheck=now;
     index=pickHit(e.clientX,e.clientY).index;
    }
+   // While looking for a structure, the piece under the pointer lights up but is not named.
+   if(latest.current.concealNames&&latest.current.quiz?.find){
+    if(index<0)index=pickNear(e.clientX,e.clientY,6,()=>true);
+    setHovered(index);hover.hidden=true;renderer.domElement.style.cursor=index<0?'grab':'pointer';return;
+   }
+   setHovered(-1);
    if(latest.current.concealNames)index=-1;
    hover.hidden=index<0;
    renderer.domElement.style.cursor=latest.current.measureMode?'crosshair':(index<0?'grab':'pointer');
@@ -339,6 +479,7 @@ export default function AnatomyScene({atlas,state,onSelect,onProgress,onError}:P
    }
   };
   const cancel=(e:PointerEvent)=>tap.cancel(e.pointerId);
+  const leave=()=>{hover.hidden=true;setHovered(-1);};
   const up=(e:PointerEvent)=>{
    const validTap=tap.up(e.pointerId,e.clientX,e.clientY);if(!validTap||!ready)return;
    const rect=renderer.domElement.getBoundingClientRect();
@@ -362,10 +503,19 @@ export default function AnatomyScene({atlas,state,onSelect,onProgress,onError}:P
     return;
    }
    let found=hit.index;
+   const quiz=latest.current.quiz;
+   if(quiz?.find&&latest.current.concealNames){
+    const touch=e.pointerType==='touch';
+    if(!answer.has(found)){
+     const near=pickNear(e.clientX,e.clientY,quiz.slack+(touch?8:0),i=>answer.has(i));
+     // A mouse click on empty space counts for the piece that was lit up. A tap that hits nothing costs nothing.
+     if(near>=0)found=near;else if(found<0&&!touch)found=hovered;
+    }
+   }
    if(found<0&&amount>.45)found=findTarget(e.clientX-rect.left,e.clientY-rect.top,e.pointerType==='touch'?24:16);
    if(found>=0){hover.hidden=true;select.current(atlas.parts[found].id);}
   };
-  renderer.domElement.addEventListener('pointerdown',down);renderer.domElement.addEventListener('pointermove',move);renderer.domElement.addEventListener('pointerup',up);renderer.domElement.addEventListener('pointercancel',cancel);
+  renderer.domElement.addEventListener('pointerdown',down);renderer.domElement.addEventListener('pointermove',move);renderer.domElement.addEventListener('pointerup',up);renderer.domElement.addEventListener('pointercancel',cancel);renderer.domElement.addEventListener('pointerleave',leave);
 
   const renderCaliperBadge=(s:SceneState)=>{
    if(!s.measureMode||caliperPts.length<2){
@@ -383,7 +533,6 @@ export default function AnatomyScene({atlas,state,onSelect,onProgress,onError}:P
    caliperBadge.hidden=false;
   };
 
-  const partIndex=new Map(atlas.parts.map((p,i)=>[p.id,i]));
   const landmarks=['brain','heart','liver','stomach','left kidney','right kidney','trachea','spleen','pancreas','aorta','diaphragm','urinary bladder','left femur'].flatMap(name=>{
    const c=atlas.concepts.find(c=>c.name.toLowerCase()===name);
    return c?[{id:c.id,name:name.charAt(0).toUpperCase()+name.slice(1),parts:c.elements.flatMap(id=>partIndex.get(id)??[])}]:[];
@@ -453,24 +602,24 @@ export default function AnatomyScene({atlas,state,onSelect,onProgress,onError}:P
      renderer.setClearColor('#0b1119');
      hemi.color.setHex(0xe2eeff);hemi.groundColor.setHex(0x1f2a37);hemi.intensity=1.08;
      groundMat.color.setHex(0x0d151e);platformMat.color.setHex(0x15202b);ringMat.color.setHex(0x38bdf8);
+     askColor.value.setRGB(.02,.62,1);askGlow.value=.42;outlineTint.ask.value.setRGB(.15,.81,1);outlineTint.right.value.setRGB(.2,.86,.47);
     }else{
      renderer.setClearColor('#f2f3f3');
      hemi.color.setHex(0xffffff);hemi.groundColor.setHex(0xa7acb2);hemi.intensity=1.05;
      groundMat.color.setHex(0xd5d9dc);platformMat.color.setHex(0xeeeeec);ringMat.color.setHex(0x8c969f);
+     askColor.value.setRGB(0,.2,.9);askGlow.value=.18;outlineTint.ask.value.setRGB(0,.42,.95);outlineTint.right.value.setRGB(.03,.5,.2);
     }
     lastTheme=theme;dirty=true;
    }
    if(!s.measureMode&&caliperPts.length>0){
     caliperPts.length=0;pinA.visible=false;pinB.visible=false;caliperLine.visible=false;caliperBadge.hidden=true;dirty=true;
    }
-   const changed=lastState?.visible!==s.visible||lastState?.selected!==s.selected||lastState?.isolate!==s.isolate||lastState?.hiddenIds!==s.hiddenIds||lastState?.showLabels!==s.showLabels||lastState?.concealNames!==s.concealNames;
+   const changed=lastState?.visible!==s.visible||lastState?.selected!==s.selected||lastState?.isolate!==s.isolate||lastState?.ghost!==s.ghost||lastState?.hiddenIds!==s.hiddenIds||lastState?.showLabels!==s.showLabels||lastState?.concealNames!==s.concealNames||lastState?.quiz!==s.quiz||lastState?.marks!==s.marks;
    const moving=Math.abs(amount-s.explode)>.0001;
-   const ghostActive=Boolean(s.ghost)&&s.selected.length>0&&!s.isolate;
-   if(ghostActive!==lastGhostActive){
-    ghostUniforms.forEach(u=>{u.value=ghostActive?1:0;});
-    materials.forEach((m,idx)=>{const isSkin=materialSystems[idx]==='integumentary';m.transparent=ghostActive||isSkin;m.depthWrite=!ghostActive&&!isSkin;m.needsUpdate=true;});
-    lastGhostActive=ghostActive;dirty=true;
-   }
+   const quiz=s.quiz??null;
+   let replanned=false;
+   if(!quiz&&quizKey){quizKey='';quizBox=null;quizAim=null;quizFaded=false;lifted.clear();backdrop.clear();answer.clear();setHovered(-1);replanned=true;}
+   if(quiz&&quiz.key!==quizKey&&ready&&!moving){startQuestion(quiz,s.selected);replanned=true;}
    const clipKey=`${s.clipping?.sagittal??''}|${s.clipping?.coronal??''}|${s.clipping?.transverse??''}`;
    if(clipKey!==lastClipKey){
     const activePlanes:T.Plane[]=[];
@@ -481,8 +630,9 @@ export default function AnatomyScene({atlas,state,onSelect,onProgress,onError}:P
     lastClipKey=clipKey;dirty=true;
    }
    if(moving){amount=T.MathUtils.damp(amount,s.explode,8,dt);dirty=true;}
-   if(changed||moving||lastExtent<0){
-    const visible=new Set(s.visible),selection=new Set(s.selected),hidden=new Set(s.hiddenIds??[]);
+   if(changed||replanned||moving||lastExtent<0){
+    const visible=new Set(s.visible),selection=new Set(s.selected),hidden=new Set(s.hiddenIds??[]),right=new Set(s.marks?.right),wrong=new Set(s.marks?.wrong);
+    const faded=quiz?Boolean(s.marks?.reveal)||quizFaded:Boolean(s.ghost)&&s.selected.length>0&&!s.isolate,solidSystems=new Set<string>(),fadedSystems=new Set<string>(),outlined:[number,'ask'|'right'][]=[];
     const visibleParts=atlas.parts.filter(p=>!hidden.has(p.id)&&(s.isolate?selection.has(p.id):visible.has(p.system)||selection.has(p.id)));
     const nextLayoutKey=visibleParts.map(p=>p.id).join(',')+':'+camera.aspect.toFixed(3);
     if(nextLayoutKey!==layoutKey){const layout=createExplosionLayout(visibleParts,camera.aspect);packingWidth=layout.width;packingHeight=layout.height;atlas.parts.forEach((p,i)=>{const cell=layout.cells.get(p.id);offsets[i]=cell?new T.Vector3(cell.x,cell.y+.85,0):centers[i].clone();});layoutKey=nextLayoutKey;if(amount>.05&&!s.isolate)reframe(s.view,Math.max(0,(amount-.3)/.7),true);}
@@ -491,10 +641,25 @@ export default function AnatomyScene({atlas,state,onSelect,onProgress,onError}:P
      if(amount<=.45){const t=amount/.45;const group=SYSTEMS.findIndex(sys=>sys.id===p.system);const angle=group/SYSTEMS.length*Math.PI*2;dx=Math.sin(angle)*t*.48;dy=(c.y-.85)*t*.28;dz=Math.cos(angle)*t*.48;}
      else {const t=(amount-.45)/.55,group=SYSTEMS.findIndex(sys=>sys.id===p.system),angle=group/SYSTEMS.length*Math.PI*2;dx=T.MathUtils.lerp(Math.sin(angle)*.48,destination.x-c.x,t);dy=T.MathUtils.lerp((c.y-.85)*.28,destination.y-c.y,t);dz=T.MathUtils.lerp(Math.cos(angle)*.48,-c.z,t);}
      const selected=selection.has(p.id);
-     const isShown=!hidden.has(p.id)&&(s.isolate?selected:visible.has(p.system)||selected);
-     data.set([dx,dy,dz,isShown?1:0],i*4);selectedData[i*4]=selected&&!s.isolate?255:0;
+     const bone=backdrop.has(i),marked=right.has(p.id)||wrong.has(p.id);
+     const isShown=!hidden.has(p.id)&&(bone||marked||!lifted.has(i)&&(s.isolate?selected:visible.has(p.system)||selected));
+     const mark=right.has(p.id)?3:wrong.has(p.id)?2:quiz?(!quiz.find&&answer.has(i)?4:0):selected&&!s.isolate?1:0;
+     // Bones behind a naming question are fainter, so a thin highlighted structure is not lost against them. When they
+     // are there to show where a covered structure lies, its neighbours step back, or the layers add up to a haze.
+     const opacity=mark?0:bone?(faded?.1:quiz&&!quiz.find?.2:.26):faded?(quiz&&!quiz.find&&backdrop.size?.07:.13):0;
+     if(isShown)(opacity?fadedSystems:solidSystems).add(p.system);
+     if(isShown&&mark>=3)outlined.push([i,mark===4?'ask':'right']);
+     data.set([dx,dy,dz,isShown?1:0],i*4);selectedData[i*4]=Math.round(mark*63.75);selectedData[i*4+2]=Math.round(opacity*255);
      markerPositions.set(isShown?[c.x+dx,c.y+dy,c.z+dz]:[10000,10000,10000],i*3);const mesh=pickers[i];if(mesh){mesh.position.set(dx,dy,dz);mesh.updateMatrix();mesh.updateMatrixWorld(true);}
-    });partTexture.needsUpdate=true;selectionTexture.needsUpdate=true;markerGeometry.attributes.position.needsUpdate=true;lastState=s;lastExtent=amount;dirty=true;
+    });
+    // Each system is drawn only in the passes it has pieces for.
+    systemMeshes.forEach((list,system)=>{
+     const anySolid=solidSystems.has(system),anyFaded=fadedSystems.has(system);
+     list.solid.forEach(m=>{m.visible=anySolid||(anyFaded&&list.faded.length===0);});
+     list.faded.forEach(m=>{m.visible=anyFaded;});
+    });
+    syncOutlines(outlined);
+    partTexture.needsUpdate=true;selectionTexture.needsUpdate=true;markerGeometry.attributes.position.needsUpdate=true;lastState=s;lastExtent=amount;dirty=true;
    }
    const pathwayKey=amount.toFixed(3);
    if(s.pathwayRoutes!==lastRoutes||pathwayKey!==lastPathwayKey){
@@ -523,23 +688,26 @@ export default function AnatomyScene({atlas,state,onSelect,onProgress,onError}:P
     lesionHalo2.scale.setScalar(1+p2*2.6);lesionHaloMat2.opacity=(1-p2)*.78;
    }
    const studyOpen=Boolean(s.studyOpen);
-   if(s.view!==lastView||s.reset!==lastReset||studyOpen!==lastStudyOpen){reframe(s.view,amount,lastReset<0);lastView=s.view;lastReset=s.reset;lastStudyOpen=studyOpen;}
+   if(s.view!==lastView||s.reset!==lastReset||studyOpen!==lastStudyOpen){if(!quiz)reframe(s.view,amount,lastReset<0);lastView=s.view;lastReset=s.reset;lastStudyOpen=studyOpen;}
    if(moving&&!s.isolate)reframe(amount>.5?'front':s.view,Math.max(0,(amount-.3)/.7),true);
-   const isolateKey=s.isolate?[s.selected.join(','),s.view,s.reset,s.inspectorOpen,studyOpen,camera.aspect].join(':'):'';
-   if(isolateKey!==lastIsolate||(s.isolate&&moving)){
+   if(quizAim===s.view||performance.now()-plannedAt>600)quizAim=null;
+   const isolateKey=s.isolate?[s.selected.join(','),s.view,s.reset,s.inspectorOpen,studyOpen,camera.aspect,quizKey].join(':'):'';
+   // A new question waits for its side of the body to be chosen, so the camera moves only once.
+   const waiting=Boolean(quiz)&&ready&&(quiz!.key!==quizKey||quizAim!==null);
+   if(!waiting&&(isolateKey!==lastIsolate||(s.isolate&&moving))){
     if(s.isolate){
-     const box=new T.Box3();
-     atlas.parts.forEach((p,i)=>{if(s.selected.includes(p.id))box.union(bounds[i].clone().translate(new T.Vector3(data[i*4],data[i*4+1],data[i*4+2])));});
-     if(!box.isEmpty()){
-      const center=box.getCenter(new T.Vector3()),size=box.getSize(new T.Vector3()),area=freeArea(s);
-      centreOnFreeArea(area);
-      const vertical=s.view==='top'||s.view==='bottom'?size.z:size.y,across=s.view==='side'?size.z:size.x;
-      const distance=Math.max(.07,Math.max(vertical*el.clientHeight/area.height,across*el.clientWidth/area.width/camera.aspect,size.z)/(2*Math.tan(T.MathUtils.degToRad(camera.fov/2)))*1.35);
-      const direction=s.view==='three-quarter'?new T.Vector3(.2,.1,1).normalize():viewDirection(s.view);
-      controls.maxDistance=Math.max(40,distance*2);camGoalTarget.copy(center);camGoalPos.copy(center).addScaledVector(direction,distance);flyActive=true;dirty=true;
-     }
+     const box=quiz&&quizBox?quizBox:new T.Box3();
+     if(box!==quizBox){const chosen=new Set(s.selected);atlas.parts.forEach((p,i)=>{if(chosen.has(p.id))box.union(bounds[i].clone().translate(new T.Vector3(data[i*4],data[i*4+1],data[i*4+2])));});}
+     if(!box.isEmpty())flyTo(box,s.view);
     }else if(lastIsolate)reframe(s.view,amount);
     lastIsolate=isolateKey;
+   }
+   if(s.marks?.reveal&&!revealed&&!waiting&&answer.size){
+    // Bring the answer into the picture if it has been zoomed or turned out of it.
+    revealed=true;
+    const area=freeArea(s),box=boxOf(answer);projected.copy(box.getCenter(new T.Vector3())).project(camera);
+    const x=(projected.x+1)*el.clientWidth/2,y=(1-projected.y)*el.clientHeight/2;
+    if(quizBox&&(projected.z>1||x<area.left||x>area.right||y<area.top||y>area.bottom))flyTo(quizBox,null);
    }
    if(flyActive){
     camera.position.x=T.MathUtils.damp(camera.position.x,camGoalPos.x,7.5,dt);
@@ -566,10 +734,10 @@ export default function AnatomyScene({atlas,state,onSelect,onProgress,onError}:P
     }catch{}
    }
    controls.enableRotate=amount<.8;controls.mouseButtons.LEFT=amount<.8?T.MOUSE.ROTATE:T.MOUSE.PAN;controls.touches.ONE=amount<.8?T.TOUCH.ROTATE:T.TOUCH.PAN;ground.visible=platform.visible=ring.visible=innerRing.visible=amount<.5&&!s.isolate&&!s.focusPoint;markers.visible=amount>.75;controls.autoRotate=s.rotate&&!s.isolate&&amount<.4;controls.autoRotateSpeed=.65;controls.update();if(controls.autoRotate)dirty=true;
-   if(dirty){renderer.render(scene,camera);renderCallouts(s);renderCaliperBadge(s);targets=[];if(amount>.45){const hasSolid=atlas.parts.some((p,i)=>p.system!=='integumentary'&&data[i*4+3]>.5);atlas.parts.forEach((p,i)=>{if(data[i*4+3]<.5||(hasSolid&&p.system==='integumentary'))return;let left=Infinity,right=-Infinity,top=Infinity,bottom=-Infinity;for(let corner=0;corner<8;corner++){projected.set(p.bounds[(corner&1)?1:0][0]+data[i*4],p.bounds[(corner&2)?1:0][1]+data[i*4+1],p.bounds[(corner&4)?1:0][2]+data[i*4+2]).project(camera);const x=(projected.x+1)*el.clientWidth/2,y=(1-projected.y)*el.clientHeight/2;left=Math.min(left,x);right=Math.max(right,x);top=Math.min(top,y);bottom=Math.max(bottom,y);}projected.copy(centers[i]).add(new T.Vector3(data[i*4],data[i*4+1],data[i*4+2])).project(camera);if(projected.z<-1||projected.z>1)return;targets.push({index:i,x:(projected.x+1)*el.clientWidth/2,y:(1-projected.y)*el.clientHeight/2,left,right,top,bottom});});}dirty=false;}
+   if(dirty){renderer.render(scene,camera);renderCallouts(s);renderCaliperBadge(s);renderSideMarks(s);targets=[];if(amount>.45){const hasSolid=atlas.parts.some((p,i)=>p.system!=='integumentary'&&data[i*4+3]>.5);atlas.parts.forEach((p,i)=>{if(data[i*4+3]<.5||(hasSolid&&p.system==='integumentary'))return;let left=Infinity,right=-Infinity,top=Infinity,bottom=-Infinity;for(let corner=0;corner<8;corner++){projected.set(p.bounds[(corner&1)?1:0][0]+data[i*4],p.bounds[(corner&2)?1:0][1]+data[i*4+1],p.bounds[(corner&4)?1:0][2]+data[i*4+2]).project(camera);const x=(projected.x+1)*el.clientWidth/2,y=(1-projected.y)*el.clientHeight/2;left=Math.min(left,x);right=Math.max(right,x);top=Math.min(top,y);bottom=Math.max(bottom,y);}projected.copy(centers[i]).add(new T.Vector3(data[i*4],data[i*4+1],data[i*4+2])).project(camera);if(projected.z<-1||projected.z>1)return;targets.push({index:i,x:(projected.x+1)*el.clientWidth/2,y:(1-projected.y)*el.clientHeight/2,left,right,top,bottom});});}dirty=false;}
   };animate();
   const contextLost=(e:Event)=>{e.preventDefault();onError('The 3D session was paused by your device. Reload to continue.');};renderer.domElement.addEventListener('webglcontextlost',contextLost);
-  return()=>{disposed=true;abort.abort();cancelAnimationFrame(frame);observer.disconnect();controls.dispose();clearPathway();pathwayBeadGeo.dispose();pathwayBeadMat.dispose();pathwayStationGeo.dispose();lesionCoreGeo.dispose();lesionCoreMat.dispose();lesionHaloGeo.dispose();lesionHaloMat1.dispose();lesionHaloMat2.dispose();geometries.forEach(g=>g.dispose());materials.forEach(m=>m.dispose());scene.traverse(o=>{if(o instanceof T.Mesh&&!geometries.includes(o.geometry)){o.geometry.dispose();const ms=Array.isArray(o.material)?o.material:[o.material];ms.forEach(m=>m.dispose());}});pinGeo.dispose();pinMat.dispose();caliperLineGeo.dispose();caliperLineMat.dispose();env.dispose();partTexture.dispose();selectionTexture.dispose();markerGeometry.dispose();markerMaterial.dispose();hover.remove();caliperBadge.remove();calloutOverlay.remove();renderer.dispose();renderer.domElement.remove();};
+  return()=>{disposed=true;abort.abort();cancelAnimationFrame(frame);observer.disconnect();controls.dispose();clearPathway();pathwayBeadGeo.dispose();pathwayBeadMat.dispose();pathwayStationGeo.dispose();lesionCoreGeo.dispose();lesionCoreMat.dispose();lesionHaloGeo.dispose();lesionHaloMat1.dispose();lesionHaloMat2.dispose();clearOutlines();[outlineMats.mask,outlineMats.ask.ring,outlineMats.ask.fill,outlineMats.right.ring,outlineMats.right.fill].forEach(m=>m.dispose());geometries.forEach(g=>g.dispose());materials.forEach(m=>m.dispose());scene.traverse(o=>{if(o instanceof T.Mesh&&!geometries.includes(o.geometry)){o.geometry.dispose();const ms=Array.isArray(o.material)?o.material:[o.material];ms.forEach(m=>m.dispose());}});pickMaterial.dispose();sideMarks.forEach(m=>m.remove());pinGeo.dispose();pinMat.dispose();caliperLineGeo.dispose();caliperLineMat.dispose();env.dispose();partTexture.dispose();selectionTexture.dispose();markerGeometry.dispose();markerMaterial.dispose();hover.remove();caliperBadge.remove();calloutOverlay.remove();renderer.dispose();renderer.domElement.remove();};
  },[atlas]);
  return <div className="scene" ref={host}/>;
 }

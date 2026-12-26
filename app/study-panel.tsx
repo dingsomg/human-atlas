@@ -1,22 +1,15 @@
 import {useEffect, useMemo, useRef, useState} from 'react';
 import {
   BookOpen,
-  CheckCircle2,
   ChevronLeft,
   ChevronRight,
-  Clock,
   Download,
   Flame,
   GraduationCap,
-  Play,
-  RotateCcw,
   Sparkles,
   Stethoscope,
   Target,
-  Timer,
-  Trophy,
   X,
-  XCircle,
 } from 'lucide-react';
 import {Button} from '@/components/ui/button';
 import {Badge} from '@/components/ui/badge';
@@ -30,7 +23,7 @@ import {
   type SystemId,
   type View,
 } from './anatomy';
-import type {AnchorPoint, FocusPoint, PathwayRoute} from './anatomy';
+import type {AnchorPoint, FocusPoint, PathwayRoute, QuizFocus, QuizMarks} from './anatomy';
 import {getDossier, getOwnDossier} from './anatomy-dossier';
 import {
   LESION_CASES,
@@ -39,6 +32,7 @@ import {
   type AnatomicalPathway,
   type LesionCase,
 } from './clinical-cases';
+import {ExamBanner, ExamRun, ExamSetup, useExam} from './exam-panel';
 import {LESSONS, resolveLessonStep, type LessonModule} from './lessons';
 import {
   computeStudyStats,
@@ -51,7 +45,6 @@ import {
   recordStudyActivity,
   saveCard,
   saveCardsBulk,
-  saveQuizAttempt,
   scheduleCard,
   type QuizAttempt,
   type ReviewRating,
@@ -69,15 +62,9 @@ export interface StudyFocusRequest {
   pathwayRoutes?: PathwayRoute[];
   lesionPoint?: AnchorPoint | null;
   focusPoint?: FocusPoint | null;
+  quiz?: QuizFocus | null;
+  marks?: QuizMarks | null;
 }
-
-interface QuizQuestion {
-  concept: Concept;
-  system: SystemId;
-  choices: Concept[];
-}
-
-const QUIZ_LABELS: Record<string, string> = {'pin-drop': 'Pin-Drop', 'visual-id': 'Visual ID', 'bell-ringer': 'OSCE 30s'};
 
 interface Props {
   atlas: Atlas;
@@ -87,6 +74,8 @@ interface Props {
   selectedConcept: Concept | null;
   lastClickedPartId: string | null;
   clickSeq: number;
+  /** Pieces hidden because they covered the structure being asked about. */
+  quizHidden: number;
   onFocus: (req: StudyFocusRequest) => void;
   onConceal: (hidden: boolean) => void;
   onClose: () => void;
@@ -200,6 +189,7 @@ export default function StudyPanel({
   selectedConcept,
   lastClickedPartId,
   clickSeq,
+  quizHidden,
   onFocus,
   onConceal,
   onClose,
@@ -218,22 +208,18 @@ export default function StudyPanel({
   const [cardStyle, setCardStyle] = useState<'visual-3d' | 'clinical-recall'>('visual-3d');
   const [flipped, setFlipped] = useState(false);
 
-  const [quizType, setQuizType] = useState<'pin-drop' | 'visual-id' | 'bell-ringer'>('pin-drop');
-  const [quizSystem, setQuizSystem] = useState<SystemId | 'all'>('all');
-  const [questions, setQuestions] = useState<QuizQuestion[]>([]);
-  const [qIdx, setQIdx] = useState(0);
-  const [score, setScore] = useState(0);
-  const [missed, setMissed] = useState<QuizQuestion[]>([]);
-  const [feedback, setFeedback] = useState<'correct' | 'wrong' | null>(null);
-  const [quizDone, setQuizDone] = useState(false);
-  const [startedAt, setStartedAt] = useState<number>(0);
-  const [elapsedSec, setElapsedSec] = useState(0);
-  const [stationSecLeft, setStationSecLeft] = useState(30);
   const [history, setHistory] = useState<QuizAttempt[]>([]);
   const [deckNotice, setDeckNotice] = useState('');
-  const nextQuestionTimer = useRef(0);
   const body = useRef<HTMLDivElement>(null);
   const open = mode !== null;
+  const exam = useExam({
+    atlas,
+    active: mode === 'quiz',
+    lastClickedPartId,
+    clickSeq,
+    onFocus,
+    onSaved: () => getQuizHistory().then(setHistory),
+  });
 
   // Cards can be added from the details panel, so reload whenever the suite opens.
   useEffect(() => {
@@ -251,31 +237,6 @@ export default function StudyPanel({
       active = false;
     };
   }, [open]);
-
-  useEffect(() => () => window.clearTimeout(nextQuestionTimer.current), []);
-
-  useEffect(() => {
-    if (mode !== 'quiz' || questions.length === 0 || quizDone) return;
-    const id = window.setInterval(() => {
-      setElapsedSec(Math.floor((Date.now() - startedAt) / 1000));
-    }, 1000);
-    return () => window.clearInterval(id);
-  }, [mode, questions.length, quizDone, startedAt]);
-
-  useEffect(() => {
-    if (mode !== 'quiz' || quizType !== 'bell-ringer' || questions.length === 0 || quizDone || feedback !== null) {
-      return;
-    }
-    const id = window.setInterval(() => {
-      setStationSecLeft(prev => Math.max(0, prev - 1));
-    }, 1000);
-    return () => window.clearInterval(id);
-  }, [mode, quizType, questions, qIdx, quizDone, feedback]);
-
-  useEffect(() => {
-    if (stationSecLeft > 0 || feedback !== null || quizDone || !questions[qIdx]) return;
-    advanceQuiz(false, questions[qIdx]);
-  }, [stationSecLeft]);
 
   useEffect(() => {
     if (mode !== 'lessons') return;
@@ -320,27 +281,9 @@ export default function StudyPanel({
     });
   }, [mode, clinicalTab, activeLesion, atlas]);
 
-  // Show the current exam question, including after returning from another tab.
-  useEffect(() => {
-    const q = questions[qIdx];
-    if (mode !== 'quiz' || quizDone || !q) return;
-    onFocus(
-      quizType === 'pin-drop'
-        ? {
-            // Isolating the whole system zooms to it, so small ones like the eyes are big enough to click.
-            ...WHOLE_BODY,
-            selected: atlas.parts.filter(p => p.system === q.system).map(p => p.id),
-            visible: [q.system],
-            isolate: true,
-            view: 'front',
-          }
-        : showInContext(atlas, q.concept.elements, q.system)
-    );
-  }, [mode, questions, qIdx, quizDone]);
-
   useEffect(() => {
     body.current?.scrollTo({top: 0});
-  }, [mode, clinicalTab, activeLesion, activePathway, pathwayStepIdx, activeLesson, stepIdx, qIdx]);
+  }, [mode, clinicalTab, activeLesion, activePathway, pathwayStepIdx, activeLesson, stepIdx, exam.idx, exam.station === null]);
 
   const stats = useMemo(() => computeStudyStats(cards), [cards]);
 
@@ -355,7 +298,7 @@ export default function StudyPanel({
   const currentCard = dueQueue[0] ?? null;
 
   // Nothing to study yet: clear whatever the previous tab left highlighted.
-  const idle = (mode === 'quiz' && questions.length === 0) || (mode === 'flashcards' && currentCard === null);
+  const idle = (mode === 'quiz' && exam.station === null) || (mode === 'flashcards' && currentCard === null);
   useEffect(() => {
     if (idle) onFocus(WHOLE_BODY);
   }, [idle, mode]);
@@ -430,104 +373,12 @@ export default function StudyPanel({
     setFlipped(false);
   };
 
-  const startQuiz = () => {
-    window.clearTimeout(nextQuestionTimer.current);
-    const pool = buildSystemDeckConcepts(atlas, quizSystem, 40);
-    const shuffled = shuffle(pool);
-    const picked = shuffled.slice(0, Math.min(8, shuffled.length));
-    const qs: QuizQuestion[] = picked.map(concept => {
-      const system = getConceptSystem(atlas, concept);
-      const own = new Set(concept.elements);
-      // Wrong answers come from the same system and never share a piece with the right one.
-      const used = new Set([concept.name.toLowerCase()]);
-      const distractors: Concept[] = [];
-      for (const c of [...buildSystemDeckConcepts(atlas, system, 24), ...shuffled]) {
-        const name = c.name.toLowerCase();
-        if (distractors.length === 3) break;
-        if (used.has(name) || c.elements.some(id => own.has(id))) continue;
-        used.add(name);
-        distractors.push(c);
-      }
-      return {concept, system, choices: shuffle([concept, ...distractors])};
-    });
-    setQuestions(qs);
-    setQIdx(0);
-    setScore(0);
-    setMissed([]);
-    setFeedback(null);
-    setQuizDone(false);
-    setStartedAt(Date.now());
-    setElapsedSec(0);
-    setStationSecLeft(30);
-  };
-
-  const advanceQuiz = (wasCorrect: boolean, currentQ: QuizQuestion) => {
-    const nextScore = wasCorrect ? score + 1 : score;
-    const nextMissed = wasCorrect ? missed : [...missed, currentQ];
-    setScore(nextScore);
-    setMissed(nextMissed);
-    setFeedback(wasCorrect ? 'correct' : 'wrong');
-
-    if (!wasCorrect) {
-      onFocus(showInContext(atlas, currentQ.concept.elements, currentQ.system));
-    }
-
-    nextQuestionTimer.current = window.setTimeout(() => {
-      const nextIdx = qIdx + 1;
-      if (nextIdx >= questions.length) {
-        setQuizDone(true);
-        const durationSec = Math.max(1, Math.floor((Date.now() - startedAt) / 1000));
-        const attempt: QuizAttempt = {
-          id: `quiz:${Date.now()}`,
-          timestamp: Date.now(),
-          mode: quizType,
-          system: quizSystem,
-          score: nextScore,
-          total: questions.length,
-          durationSec,
-          missedIds: nextMissed.map(m => m.concept.id),
-        };
-        saveQuizAttempt(attempt).then(() => getQuizHistory().then(setHistory));
-        return;
-      }
-      setQIdx(nextIdx);
-      setFeedback(null);
-      setStationSecLeft(30);
-    }, wasCorrect ? 950 : 2600);
-  };
-
-  useEffect(() => {
-    if (
-      mode !== 'quiz' ||
-      quizType !== 'pin-drop' ||
-      quizDone ||
-      feedback !== null ||
-      !lastClickedPartId ||
-      clickSeq === 0
-    ) {
-      return;
-    }
-    const currentQ = questions[qIdx];
-    if (!currentQ) return;
-    const isHit = currentQ.concept.elements.includes(lastClickedPartId);
-    advanceQuiz(isHit, currentQ);
-  }, [clickSeq]);
-
   const currentStep = activeLesson.steps[stepIdx];
-  const currentQuestion = questions[qIdx];
   const currentCardDossier = currentCard ? getDossier(currentCard.name) : null;
   const heatmapEntries = Object.entries(stats.bySystem).filter(([, v]) => v.total > 0);
   const currentPathStep = activePathway.steps[pathwayStepIdx];
 
-  const endQuiz = () => {
-    window.clearTimeout(nextQuestionTimer.current);
-    setQuestions([]);
-    setFeedback(null);
-  };
-
-  const testing =
-    (mode === 'quiz' && questions.length > 0 && !quizDone && feedback === null) ||
-    (mode === 'flashcards' && currentCard !== null && !flipped);
+  const testing = exam.testing || (mode === 'flashcards' && currentCard !== null && !flipped);
   useEffect(() => {
     onConceal(testing);
   }, [testing]);
@@ -577,14 +428,16 @@ export default function StudyPanel({
   if (!mode) return null;
 
   return (
+    <>
+    {mode === 'quiz' && <ExamBanner exam={exam} />}
     <aside
       className="study-panel glass"
       aria-label="Study suite"
     >
       <div className="study-header">
-        <div style={{display: 'flex', alignItems: 'center', gap: 8}}>
+        <div className="study-title">
           <GraduationCap size={17} />
-          <strong style={{fontSize: 14, letterSpacing: '0.01em'}}>Study Studio</strong>
+          <strong>Study Studio</strong>
         </div>
         <Button variant="ghost" className="icon-button" onClick={onClose} aria-label="Close study panel">
           <X size={16} />
@@ -892,169 +745,12 @@ export default function StudyPanel({
           </>
         )}
 
-        {mode === 'quiz' && (
-          <>
-            {questions.length === 0 || quizDone ? (
-              <div style={{display: 'flex', flexDirection: 'column', gap: 12}}>
-                {quizDone && (
-                  <div className="study-surface-strong" style={{padding: 14, borderRadius: 12, display: 'flex', flexDirection: 'column', gap: 8}}>
-                    <div style={{display: 'flex', alignItems: 'center', gap: 8}}>
-                      <Trophy size={18} />
-                      <strong>
-                        Score: {score} / {questions.length} ({Math.round((score / Math.max(1, questions.length)) * 100)}%)
-                      </strong>
-                    </div>
-                    <div style={{fontSize: 12, opacity: 0.78}}>Completed in {elapsedSec}s</div>
-                    {missed.length > 0 && (
-                      <div style={{display: 'flex', flexDirection: 'column', gap: 6, marginTop: 6}}>
-                        <div style={{fontSize: 12, fontWeight: 600}}>Review the ones you missed:</div>
-                        {missed.map(m => (
-                          <Button
-                            key={m.concept.id}
-                            size="sm"
-                            variant="outline"
-                            onClick={() =>
-                              onFocus(showInContext(atlas, m.concept.elements, m.system))
-                            }
-                          >
-                            {capitalise(m.concept.name)}
-                          </Button>
-                        ))}
-                      </div>
-                    )}
-                  </div>
-                )}
-
-                <div className="study-surface-strong" style={{padding: 14, borderRadius: 12, display: 'flex', flexDirection: 'column', gap: 10}}>
-                  <div style={{fontSize: 12.5, fontWeight: 600}}>Exam Mode</div>
-                  <div style={{display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 6}}>
-                    <Button size="sm" variant={quizType === 'pin-drop' ? 'default' : 'outline'} onClick={() => setQuizType('pin-drop')}>
-                      Pin-Drop
-                    </Button>
-                    <Button size="sm" variant={quizType === 'visual-id' ? 'default' : 'outline'} onClick={() => setQuizType('visual-id')}>
-                      Visual ID
-                    </Button>
-                    <Button size="sm" variant={quizType === 'bell-ringer' ? 'default' : 'outline'} onClick={() => setQuizType('bell-ringer')}>
-                      OSCE 30s
-                    </Button>
-                  </div>
-
-                  <div style={{fontSize: 12.5, fontWeight: 600}}>System Scope</div>
-                  <select
-                    aria-label="Quiz system"
-                    className="study-select"
-                    value={quizSystem}
-                    onChange={e => setQuizSystem(e.target.value as SystemId | 'all')}
-                  >
-                    <option value="all">All Systems</option>
-                    {SYSTEMS.map(s => (
-                      <option key={s.id} value={s.id}>
-                        {s.name}
-                      </option>
-                    ))}
-                  </select>
-
-                  <Button onClick={startQuiz}>
-                    <Play size={15} /> Start 8-Station {quizType === 'bell-ringer' ? 'OSCE Bell-Ringer' : 'Practical Exam'}
-                  </Button>
-                </div>
-
-                {history.length > 0 && (
-                  <div className="study-surface" style={{padding: 12, borderRadius: 12}}>
-                    <div style={{fontSize: 12, fontWeight: 600, marginBottom: 6}}>Recent Attempts</div>
-                    {history.slice(0, 4).map(h => (
-                      <div
-                        key={h.id}
-                        style={{
-                          display: 'flex',
-                          justifyContent: 'space-between',
-                          fontSize: 12,
-                          padding: '3px 0',
-                          borderBottom: '1px solid rgba(148,163,184,0.18)',
-                        }}
-                      >
-                        <span>
-                          {QUIZ_LABELS[h.mode] ?? h.mode} · {SYSTEMS.find(x => x.id === h.system)?.name ?? 'All systems'}
-                        </span>
-                        <strong>
-                          {h.score}/{h.total} ({h.durationSec}s)
-                        </strong>
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </div>
-            ) : (
-              currentQuestion && (
-                <div className="study-surface-strong" style={{padding: 14, borderRadius: 14, display: 'flex', flexDirection: 'column', gap: 12}}>
-                  <div style={{display: 'flex', justifyContent: 'space-between', alignItems: 'center'}}>
-                    <Badge variant="secondary">
-                      {quizType === 'bell-ringer' ? `Station ${qIdx + 1} / ${questions.length}` : `Q ${qIdx + 1} / ${questions.length}`}
-                    </Badge>
-                    <span style={{fontSize: 12, display: 'inline-flex', alignItems: 'center', gap: 4, color: quizType === 'bell-ringer' && stationSecLeft <= 8 ? 'var(--danger)' : undefined, fontWeight: quizType === 'bell-ringer' ? 700 : 500}}>
-                      {quizType === 'bell-ringer' ? <><Timer size={13} /> {stationSecLeft}s left</> : <><Clock size={13} /> {elapsedSec}s</>} · Score {score}
-                    </span>
-                  </div>
-
-                  {quizType === 'pin-drop' ? (
-                    <>
-                      <div style={{fontSize: 13, opacity: 0.82}}>Click this structure directly on the 3D body:</div>
-                      <div style={{fontSize: 17, fontWeight: 700}}>{capitalise(currentQuestion.concept.name)}</div>
-                      <div style={{fontSize: 13, opacity: 0.82}}>Drag to turn the body. Scroll or pinch to zoom in.</div>
-                    </>
-                  ) : (
-                    <>
-                      <div style={{fontSize: 13.5, fontWeight: 600}}>
-                        {quizType === 'bell-ringer'
-                          ? 'Name the highlighted structure before time runs out.'
-                          : 'Which structure is highlighted on the body?'}
-                      </div>
-                      <div style={{display: 'flex', flexDirection: 'column', gap: 6}}>
-                        {currentQuestion.choices.map(ch => (
-                          <Button
-                            key={ch.id}
-                            variant="outline"
-                            disabled={feedback !== null}
-                            onClick={() => advanceQuiz(ch.id === currentQuestion.concept.id, currentQuestion)}
-                            className="study-wrap study-choice"
-                            data-result={feedback && ch.id === currentQuestion.concept.id ? 'answer' : undefined}
-                          >
-                            {capitalise(ch.name)}
-                          </Button>
-                        ))}
-                      </div>
-                    </>
-                  )}
-
-                  {feedback && (
-                    <div
-                      style={{
-                        display: 'flex',
-                        alignItems: 'center',
-                        gap: 8,
-                        padding: 10,
-                        borderRadius: 10,
-                        background:
-                          feedback === 'correct'
-                            ? 'rgba(16,185,129,0.2)'
-                            : 'rgba(239,68,68,0.2)',
-                        fontSize: 13,
-                        fontWeight: 600,
-                      }}
-                    >
-                      {feedback === 'correct' ? <CheckCircle2 size={16} /> : <XCircle size={16} />}
-                      {feedback === 'correct' ? 'Correct' : `This is the ${currentQuestion.concept.name.toLowerCase()}`}
-                    </div>
-                  )}
-
-                  <Button variant="ghost" size="sm" onClick={endQuiz}>
-                    <RotateCcw size={14} /> End Exam
-                  </Button>
-                </div>
-              )
-            )}
-          </>
-        )}
+        {mode === 'quiz' &&
+          (exam.station ? (
+            <ExamRun exam={exam} hidden={quizHidden} />
+          ) : (
+            <ExamSetup exam={exam} history={history} onShow={q => onFocus(showInContext(atlas, q.elements, q.system))} />
+          ))}
       </div>
 
       {nav && (
@@ -1068,5 +764,6 @@ export default function StudyPanel({
         </div>
       )}
     </aside>
+    </>
   );
 }
