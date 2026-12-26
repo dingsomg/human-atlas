@@ -112,7 +112,8 @@ const GROUPING = /^(region|segment|cardinal segment|set|subdivision|zone|part|br
 
 const hasProfile = (name: string) => getDossier(name) !== null || EXPLANATIONS[name.toLowerCase()] !== undefined;
 
-const capitalise = (name: string) => name.charAt(0).toUpperCase() + name.slice(1);
+const capitalise = (name: string) =>
+  name.charAt(0).toUpperCase() + name.slice(1).replace(/\bsegment ([ivx]+)$/, (_, n: string) => `segment ${n.toUpperCase()}`);
 
 /** Blanks out the answer where a clinical description would give it away. */
 function maskName(text: string, name: string): string {

@@ -14,6 +14,9 @@ import {findSpatialNeighbors,getDossier} from './anatomy-dossier';
 import {createCard,deleteSceneBookmark,getSavedScenes,getStructureNote,saveCard,saveSceneBookmark,saveStructureNote,type SavedScene} from './study-db';
 import {DEFAULT_CLIPPING,DEFAULT_VISIBLE,SYSTEMS,EXPLANATIONS,explanation,type Atlas,type ClippingState,type Concept,type SceneState,type StudioTheme,type SystemId,type View} from './anatomy';
 
+const THEME_KEY='human-atlas-theme';
+// Storage can be blocked in private windows, so a failure just means the choice is not remembered.
+const savedTheme=():StudioTheme=>{try{return localStorage.getItem(THEME_KEY)==='light'?'light':'dark';}catch{return 'dark';}};
 const initial:SceneState={explode:0,visible:DEFAULT_VISIBLE,selected:[],hiddenIds:[],isolate:false,ghost:false,showLabels:false,measureMode:false,snapshotSeq:0,theme:'dark',clipping:DEFAULT_CLIPPING,pathwayRoutes:[],lesionPoint:null,focusPoint:null,view:'three-quarter',rotate:false,reset:0};
 
 function speakTerm(text:string){
@@ -28,7 +31,7 @@ function speakTerm(text:string){
 
 export default function Home(){
  const detailTitle=useRef<HTMLHeadingElement>(null);
- const [atlas,setAtlas]=useState<Atlas|null>(null),[state,setState]=useState(initial),[progress,setProgress]=useState(0),[error,setError]=useState(''),[panel,setPanel]=useState<'layers'|'search'|'clipping'|'scenes'|'tools'|null>(null),[details,setDetails]=useState(false),[about,setAbout]=useState(false),[shortcutsOpen,setShortcutsOpen]=useState(false),[query,setQuery]=useState(''),[chosen,setChosen]=useState<Concept|null>(null);
+ const [atlas,setAtlas]=useState<Atlas|null>(null),[state,setState]=useState<SceneState>(()=>({...initial,theme:savedTheme()})),[progress,setProgress]=useState(0),[error,setError]=useState(''),[panel,setPanel]=useState<'layers'|'search'|'clipping'|'scenes'|'tools'|null>(null),[details,setDetails]=useState(false),[about,setAbout]=useState(false),[shortcutsOpen,setShortcutsOpen]=useState(false),[query,setQuery]=useState(''),[chosen,setChosen]=useState<Concept|null>(null);
  const [studyMode,setStudyMode]=useState<StudyMode|null>(null);
  const lastStudyMode=useRef<StudyMode>('lessons'),lastStudyFocus=useRef<StudyFocusRequest|null>(null),sceneBeforeStudy=useRef<Partial<SceneState>|null>(null);
  const [studyPick,setStudyPick]=useState<Concept|null>(null),[concealNames,setConcealNames]=useState(false);
@@ -244,7 +247,7 @@ export default function Home(){
  const theme=state.theme??'dark';
  const hiddenCount=(state.hiddenIds??[]).length;
  // Panels that render outside the studio (details, search results) need the theme too.
- useLayoutEffect(()=>{document.documentElement.dataset.theme=theme;},[theme]);
+ useLayoutEffect(()=>{document.documentElement.dataset.theme=theme;try{localStorage.setItem(THEME_KEY,theme);}catch{/* not remembered */}},[theme]);
 
  return <main className={`studio ${studyMode?'studying':''}`}>
   {atlas&&<AnatomyScene atlas={atlas} state={{...state,inspectorOpen:details&&selectedParts.length>0,studyOpen:studyMode!==null,concealNames}} onSelect={choosePart} onProgress={n=>{setProgress(n);if(n===100)setError('');}} onError={setError}/>}
