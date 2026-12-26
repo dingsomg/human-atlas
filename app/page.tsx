@@ -15,7 +15,7 @@ import {createCard,deleteSceneBookmark,getSavedScenes,getStructureNote,saveCard,
 import {DEFAULT_CLIPPING,DEFAULT_VISIBLE,SYSTEMS,EXPLANATIONS,explanation,type Atlas,type ClippingState,type Concept,type SceneState,type StudioTheme,type SystemId,type View} from './anatomy';
 import './viewport-pro.css';
 
-const initial:SceneState={explode:0,visible:DEFAULT_VISIBLE,selected:[],hiddenIds:[],isolate:false,ghost:false,showLabels:false,measureMode:false,snapshotSeq:0,theme:'dark',clipping:DEFAULT_CLIPPING,pathwayIds:[],lesionBeaconIds:[],view:'three-quarter',rotate:false,reset:0};
+const initial:SceneState={explode:0,visible:DEFAULT_VISIBLE,selected:[],hiddenIds:[],isolate:false,ghost:false,showLabels:false,measureMode:false,snapshotSeq:0,theme:'dark',clipping:DEFAULT_CLIPPING,pathwayRoutes:[],lesionPoint:null,focusPoint:null,view:'three-quarter',rotate:false,reset:0};
 
 function speakTerm(text:string){
  if(typeof window==='undefined'||!('speechSynthesis' in window))return;
@@ -137,8 +137,8 @@ export default function Home(){
    isolate:sc.isolate,
    ghost:sc.ghost,
    clipping:sc.clipping,
-   pathwayIds:[],
-   lesionBeaconIds:[],
+   pathwayRoutes:[],
+   lesionPoint:null,focusPoint:null,
    view:sc.view,
    explode:0,
    rotate:false,
@@ -153,11 +153,11 @@ export default function Home(){
  };
 
  const clearClinicalOverlays=()=>{
-  setState(s=>(s.pathwayIds?.length||s.lesionBeaconIds?.length)?{...s,pathwayIds:[],lesionBeaconIds:[]}:s);
+  setState(s=>(s.pathwayRoutes?.length||s.lesionPoint||s.focusPoint)?{...s,pathwayRoutes:[],lesionPoint:null,focusPoint:null}:s);
  };
 
  const toggle=(id:SystemId)=>{setDetails(false);setState(s=>({...s,selected:[],isolate:false,visible:s.visible.includes(id)?s.visible.filter(x=>x!==id):[...s.visible,id]}));};
- const reset=()=>{setHideHistory([]);setState(s=>({...initial,theme:s.theme??'dark',visible:DEFAULT_VISIBLE,clipping:DEFAULT_CLIPPING,pathwayIds:[],lesionBeaconIds:[],reset:s.reset+1}));setChosen(null);setDetails(false);setPanel(null);};
+ const reset=()=>{setHideHistory([]);setState(s=>({...initial,theme:s.theme??'dark',visible:DEFAULT_VISIBLE,clipping:DEFAULT_CLIPPING,pathwayRoutes:[],lesionPoint:null,focusPoint:null,reset:s.reset+1}));setChosen(null);setDetails(false);setPanel(null);};
  const openPanel=(next:'layers'|'search'|'clipping'|'scenes'|'tools')=>{setDetails(false);setStudyMode(null);clearClinicalOverlays();setPanel(p=>p===next?null:next);};
  const toggleStudy=()=>{setDetails(false);setPanel(null);setStudyMode(m=>{if(m){clearClinicalOverlays();return null;}return 'lessons';});};
  const toggleTheme=()=>{setState(s=>({...s,theme:(s.theme??'dark')==='dark'?'light':'dark' as StudioTheme}));};
@@ -170,8 +170,9 @@ export default function Home(){
    visible:req.visible,
    isolate:req.isolate,
    ghost:req.ghost??false,
-   pathwayIds:req.pathwayIds??[],
-   lesionBeaconIds:req.lesionBeaconIds??[],
+   pathwayRoutes:req.pathwayRoutes??[],
+   lesionPoint:req.lesionPoint??null,
+   focusPoint:req.focusPoint??null,
    explode:0,
    rotate:false,
    view:req.view??s.view,
@@ -207,7 +208,7 @@ export default function Home(){
    else if(e.key==='h'||e.key==='H'){hideSelected();}
    else if(e.key==='z'||e.key==='Z'){undoHide();}
    else if(e.key==='i'||e.key==='I'){setState(s=>s.selected.length>0?{...s,isolate:!s.isolate,explode:0}:s);}
-   else if(e.key==='Escape'){setPanel(null);setStudyMode(null);setShortcutsOpen(false);setState(s=>({...s,measureMode:false,pathwayIds:[],lesionBeaconIds:[]}));}
+   else if(e.key==='Escape'){setPanel(null);setStudyMode(null);setShortcutsOpen(false);setState(s=>({...s,measureMode:false,pathwayRoutes:[],lesionPoint:null,focusPoint:null}));}
   };
   window.addEventListener('keydown',key);
   return()=>window.removeEventListener('keydown',key);
@@ -218,8 +219,8 @@ export default function Home(){
  const toolsActive=clipActive||Boolean(state.measureMode)||Boolean(state.showLabels);
  const theme=state.theme??'dark';
  const hiddenCount=(state.hiddenIds??[]).length;
- const hasPathway=(state.pathwayIds?.length??0)>=2;
- const hasLesionBeacon=(state.lesionBeaconIds?.length??0)>0;
+ const hasPathway=(state.pathwayRoutes?.length??0)>0;
+ const hasLesionBeacon=Boolean(state.lesionPoint);
 
  return <main className="studio" data-theme={theme}>
   {atlas&&<AnatomyScene atlas={atlas} state={{...state,inspectorOpen:(details&&selectedParts.length>0)||studyMode!==null}} onSelect={choosePart} onProgress={n=>{setProgress(n);if(n===100)setError('');}} onError={setError}/>}

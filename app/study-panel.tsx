@@ -28,6 +28,7 @@ import {
   type SystemId,
   type View,
 } from './anatomy';
+import type {AnchorPoint, FocusPoint, PathwayRoute} from './anatomy';
 import {getDossier} from './anatomy-dossier';
 import {
   LESION_CASES,
@@ -63,8 +64,9 @@ export interface StudyFocusRequest {
   isolate: boolean;
   ghost?: boolean;
   view?: View;
-  pathwayIds?: string[][];
-  lesionBeaconIds?: string[];
+  pathwayRoutes?: PathwayRoute[];
+  lesionPoint?: AnchorPoint | null;
+  focusPoint?: FocusPoint | null;
 }
 
 interface QuizQuestion {
@@ -91,6 +93,15 @@ function getConceptSystem(atlas: Atlas, concept: Concept): SystemId {
   return part?.system ?? 'skeletal';
 }
 
+function shuffle<T>(items: T[]): T[] {
+  const out = [...items];
+  for (let i = out.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [out[i], out[j]] = [out[j], out[i]];
+  }
+  return out;
+}
+
 function buildSystemDeckConcepts(atlas: Atlas, system: SystemId | 'all', limit = 15): Concept[] {
   const partMap = new Map(atlas.parts.map(p => [p.id, p]));
   const eligible = atlas.concepts.filter(c => {
@@ -99,7 +110,21 @@ function buildSystemDeckConcepts(atlas: Atlas, system: SystemId | 'all', limit =
     const p = partMap.get(c.elements[0]);
     return p?.system === system;
   });
-  return eligible.slice(0, limit);
+  // Prefer single structures and left/right pairs over broad groupings, then mix systems evenly.
+  const specific = eligible.filter(c => c.elements.length <= 2);
+  const pool = specific.length >= 4 ? specific : eligible;
+  const groups = new Map<SystemId, Concept[]>();
+  for (const c of shuffle(pool)) {
+    const sys = partMap.get(c.elements[0])?.system;
+    if (sys) groups.set(sys, [...(groups.get(sys) ?? []), c]);
+  }
+  const picked: Concept[] = [];
+  for (let i = 0; picked.length < Math.min(limit, pool.length); i++) {
+    const round = [...groups.values()].flatMap(g => g[i] ?? []);
+    if (round.length === 0) break;
+    picked.push(...round);
+  }
+  return picked.slice(0, limit);
 }
 
 export default function StudyPanel({
@@ -128,7 +153,7 @@ export default function StudyPanel({
   const [flipped, setFlipped] = useState(false);
 
   const [quizType, setQuizType] = useState<'pin-drop' | 'visual-id' | 'bell-ringer'>('pin-drop');
-  const [quizSystem, setQuizSystem] = useState<SystemId | 'all'>('nervous');
+  const [quizSystem, setQuizSystem] = useState<SystemId | 'all'>('all');
   const [questions, setQuestions] = useState<QuizQuestion[]>([]);
   const [qIdx, setQIdx] = useState(0);
   const [score, setScore] = useState(0);
@@ -191,8 +216,6 @@ export default function StudyPanel({
       isolate: step.isolate,
       ghost: !step.isolate,
       view: step.view,
-      pathwayIds: [],
-      lesionBeaconIds: [],
     });
   }, [mode, activeLesson, stepIdx, atlas]);
 
@@ -200,32 +223,29 @@ export default function StudyPanel({
     if (mode !== 'clinical' || clinicalTab !== 'pathways') return;
     const step = activePathway.steps[pathwayStepIdx];
     if (!step) return;
-    const ids = resolveClinicalTarget(atlas, step.targetQuery);
-    const allStationIds = activePathway.steps
-      .map(st => resolveClinicalTarget(atlas, st.targetQuery))
-      .filter(arr => arr.length > 0);
+    const ids = resolveClinicalTarget(atlas, step);
     onFocus({
       selected: ids,
       visible: step.systems,
       isolate: false,
       ghost: true,
       view: step.view,
-      pathwayIds: allStationIds,
-      lesionBeaconIds: [],
+      pathwayRoutes: activePathway.routes,
+      focusPoint: {anchor: step.anchor, distance: step.distance},
     });
   }, [mode, clinicalTab, activePathway, pathwayStepIdx, atlas]);
 
   const focusLesion = (c: LesionCase) => {
     setActiveLesion(c);
-    const ids = resolveClinicalTarget(atlas, c.targetQuery);
+    const ids = resolveClinicalTarget(atlas, c);
     onFocus({
       selected: ids,
       visible: c.systems,
       isolate: false,
       ghost: true,
       view: c.view,
-      pathwayIds: [],
-      lesionBeaconIds: ids,
+      lesionPoint: c.anchor,
+      focusPoint: {anchor: c.anchor, distance: c.distance},
     });
   };
 
@@ -250,8 +270,6 @@ export default function StudyPanel({
         isolate: true,
         ghost: false,
         view: 'three-quarter',
-        pathwayIds: [],
-        lesionBeaconIds: [],
       });
     }
   }, [mode, currentCard?.id, cardStyle]);
@@ -300,8 +318,6 @@ export default function StudyPanel({
         isolate: true,
         ghost: false,
         view: 'three-quarter',
-        pathwayIds: [],
-        lesionBeaconIds: [],
       });
     }
   };
@@ -345,8 +361,6 @@ export default function StudyPanel({
           isolate: true,
           ghost: false,
           view: 'three-quarter',
-          pathwayIds: [],
-          lesionBeaconIds: [],
         });
       } else {
         onFocus({
@@ -355,8 +369,6 @@ export default function StudyPanel({
           isolate: false,
           ghost: false,
           view: 'front',
-          pathwayIds: [],
-          lesionBeaconIds: [],
         });
       }
     }
@@ -375,8 +387,6 @@ export default function StudyPanel({
         visible: [currentQ.system],
         isolate: true,
         ghost: false,
-        pathwayIds: [],
-        lesionBeaconIds: [],
       });
     }
 
@@ -409,8 +419,6 @@ export default function StudyPanel({
           isolate: true,
           ghost: false,
           view: 'three-quarter',
-          pathwayIds: [],
-          lesionBeaconIds: [],
         });
       } else {
         onFocus({
@@ -418,8 +426,6 @@ export default function StudyPanel({
           visible: [nextQ.system],
           isolate: false,
           ghost: false,
-          pathwayIds: [],
-          lesionBeaconIds: [],
         });
       }
     }, 950);
@@ -525,6 +531,22 @@ export default function StudyPanel({
 
             {clinicalTab === 'lesions' ? (
               <>
+                {activeLesion && (
+                  <div className="study-surface-strong" style={{padding: 13, borderRadius: 12, display: 'flex', flexDirection: 'column', gap: 8}}>
+                    <Badge variant="secondary" style={{alignSelf: 'flex-start'}}>3D Lesion Beacon Active</Badge>
+                    <p style={{fontSize: 12.5, lineHeight: 1.48}}>{activeLesion.presentation}</p>
+                    <div style={{padding: 10, borderRadius: 10, background: 'rgba(56,189,248,0.12)', borderLeft: '3px solid #38bdf8'}}>
+                      <div style={{fontSize: 11, fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.06em', color: '#38bdf8', marginBottom: 3}}>
+                        {activeLesion.localization}
+                      </div>
+                      <p style={{fontSize: 12.5, lineHeight: 1.48}}>{activeLesion.mechanism}</p>
+                    </div>
+                    {activeLesion.modelNote && (
+                      <p style={{fontSize: 12.5, lineHeight: 1.48, opacity: 0.8}}>Model note: {activeLesion.modelNote}</p>
+                    )}
+                  </div>
+                )}
+
                 <div style={{display: 'flex', flexDirection: 'column', gap: 6}}>
                   {LESION_CASES.map(c => (
                     <Button
@@ -538,19 +560,6 @@ export default function StudyPanel({
                     </Button>
                   ))}
                 </div>
-
-                {activeLesion && (
-                  <div className="study-surface-strong" style={{padding: 13, borderRadius: 12, display: 'flex', flexDirection: 'column', gap: 8}}>
-                    <Badge variant="secondary" style={{alignSelf: 'flex-start'}}>3D Lesion Beacon Active</Badge>
-                    <p style={{fontSize: 12.5, lineHeight: 1.48}}>{activeLesion.presentation}</p>
-                    <div style={{padding: 10, borderRadius: 10, background: 'rgba(56,189,248,0.12)', borderLeft: '3px solid #38bdf8'}}>
-                      <div style={{fontSize: 11, fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.06em', color: '#38bdf8', marginBottom: 3}}>
-                        {activeLesion.localization}
-                      </div>
-                      <p style={{fontSize: 12.5, lineHeight: 1.48}}>{activeLesion.mechanism}</p>
-                    </div>
-                  </div>
-                )}
               </>
             ) : (
               <>
@@ -577,6 +586,9 @@ export default function StudyPanel({
                     </Badge>
                     <h4 style={{fontSize: 15, fontWeight: 700}}>{currentPathStep.title}</h4>
                     <p style={{fontSize: 13, lineHeight: 1.52}}>{currentPathStep.note}</p>
+                    {currentPathStep.modelNote && (
+                      <p style={{fontSize: 12.5, lineHeight: 1.48, opacity: 0.8}}>Model note: {currentPathStep.modelNote}</p>
+                    )}
                   </div>
                 )}
 
@@ -836,8 +848,6 @@ export default function StudyPanel({
                                 visible: [m.system],
                                 isolate: true,
                                 ghost: false,
-                                pathwayIds: [],
-                                lesionBeaconIds: [],
                               })
                             }
                           >

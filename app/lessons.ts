@@ -4,6 +4,8 @@ export interface LessonStep {
   id: string;
   title: string;
   targetQueries: string[];
+  /** Show every listed structure together instead of the first match. */
+  combine?: boolean;
   systems: SystemId[];
   view: View;
   isolate: boolean;
@@ -112,16 +114,17 @@ export const LESSONS: LessonModule[] = [
           'Loss of the corneal blink reflex with intact facial motor closure indicates an afferent V1 deficit; vascular compression at the root entry zone drives trigeminal neuralgia.',
       },
       {
-        id: 'cn-vagus',
-        title: 'Vagus Nerve (CN X) & Autonomic Output',
-        targetQueries: ['vagus nerve', 'left vagus nerve', 'right vagus nerve'],
-        systems: ['nervous', 'cardiac'],
-        view: 'front',
+        id: 'cn-eye-movement',
+        title: 'Eye Movement Nerves (CN III & IV)',
+        targetQueries: ['branch of oculomotor nerve', 'trochlear nerve'],
+        combine: true,
+        systems: ['nervous', 'sensory'],
+        view: 'three-quarter',
         isolate: true,
         summary:
-          'CN X exits the jugular foramen to supply pharyngeal/laryngeal musculature and provide dominant parasympathetic regulation of heart rate, bronchial tone, and gut motility.',
+          'CN III supplies most extraocular muscles, the levator palpebrae superioris, and parasympathetic fibers to the pupil. CN IV supplies the superior oblique.',
         clinicalRelevance:
-          'Unilateral vagal injury produces hoarseness, dysphagia, and uvular deviation away from the lesioned side.',
+          'A complete CN III palsy gives ptosis with a down-and-out eye; a dilated pupil raises concern for compression, such as a posterior communicating artery aneurysm. CN IV palsy causes vertical diplopia that is worse looking down.',
       },
     ],
   },
@@ -251,18 +254,342 @@ export const LESSONS: LessonModule[] = [
       },
     ],
   },
+  {
+    id: 'upper-limb',
+    title: 'Shoulder, Arm & Hand',
+    category: 'Upper Limb',
+    durationMin: 8,
+    description:
+      'Work from the shoulder girdle to the wrist, linking muscles and bones to common injuries.',
+    steps: [
+      {
+        id: 'upper-limb-1',
+        title: 'Shoulder Girdle',
+        targetQueries: ['clavicle', 'scapula', 'humerus'],
+        combine: true,
+        systems: ['skeletal'],
+        view: 'front',
+        isolate: true,
+        summary:
+          'The clavicle and scapula link the arm to the trunk. The shallow glenoid lets the humerus move widely at the cost of stability.',
+        clinicalRelevance:
+          'Most shoulder dislocations are anterior and can injure the axillary nerve, weakening the deltoid and numbing the lateral shoulder.',
+      },
+      {
+        id: 'upper-limb-2',
+        title: 'Rotator Cuff',
+        targetQueries: ['supraspinatus', 'infraspinatus', 'teres minor', 'subscapularis'],
+        combine: true,
+        systems: ['muscular', 'skeletal'],
+        view: 'back',
+        isolate: true,
+        summary:
+          'Four muscles hold the humeral head in the glenoid. Supraspinatus helps start abduction, infraspinatus and teres minor rotate externally, and subscapularis rotates internally.',
+        clinicalRelevance:
+          'Supraspinatus is the most commonly torn tendon, causing pain and weakness with abduction.',
+      },
+      {
+        id: 'upper-limb-3',
+        title: 'Biceps & Triceps',
+        targetQueries: ['short head of biceps brachii', 'long head of biceps brachii', 'long head of triceps brachii', 'medial head of triceps brachii', 'lateral head of triceps brachii'],
+        combine: true,
+        systems: ['muscular', 'skeletal'],
+        view: 'front',
+        isolate: true,
+        summary:
+          'Biceps flexes the elbow and supinates the forearm (musculocutaneous nerve). Triceps extends the elbow (radial nerve).',
+        clinicalRelevance:
+          'The biceps reflex tests mainly C5–C6 and the triceps reflex mainly C7.',
+      },
+      {
+        id: 'upper-limb-4',
+        title: 'Forearm & Wrist',
+        targetQueries: ['radius', 'ulna', 'carpal bone'],
+        combine: true,
+        systems: ['skeletal'],
+        view: 'front',
+        isolate: true,
+        summary:
+          'The radius rotates around the ulna in pronation and carries most of the load at the wrist. Eight carpal bones form two rows.',
+        clinicalRelevance:
+          'A fall on an outstretched hand can fracture the distal radius or the scaphoid.',
+      },
+    ],
+  },
+  {
+    id: 'lower-limb',
+    title: 'Hip, Knee & Ankle',
+    category: 'Lower Limb',
+    durationMin: 10,
+    description:
+      'Follow the load path from the pelvis to the foot, with the muscles that move each joint.',
+    steps: [
+      {
+        id: 'lower-limb-1',
+        title: 'Hip Bones & Sacrum',
+        targetQueries: ['hip bone', 'sacrum'],
+        combine: true,
+        systems: ['skeletal'],
+        view: 'front',
+        isolate: true,
+        summary:
+          'The sacrum passes body weight to the hip bones through the sacroiliac joints, then to the femurs at the acetabula.',
+        clinicalRelevance:
+          'Unstable pelvic ring fractures can cause life-threatening bleeding.',
+      },
+      {
+        id: 'lower-limb-2',
+        title: 'Gluteal Muscles',
+        targetQueries: ['gluteus maximus', 'gluteus medius'],
+        combine: true,
+        systems: ['muscular', 'skeletal'],
+        view: 'back',
+        isolate: true,
+        summary:
+          'Gluteus maximus extends the hip. Gluteus medius abducts it and keeps the pelvis level during single-leg stance.',
+        clinicalRelevance:
+          'Superior gluteal nerve injury gives a Trendelenburg sign: the pelvis drops on the side opposite the weak hip.',
+      },
+      {
+        id: 'lower-limb-3',
+        title: 'Quadriceps & Patella',
+        targetQueries: ['rectus femoris', 'vastus lateralis', 'vastus medialis', 'vastus intermedius', 'patella'],
+        combine: true,
+        systems: ['muscular', 'skeletal'],
+        view: 'front',
+        isolate: true,
+        summary:
+          'The quadriceps extend the knee through the patella and patellar ligament and are supplied by the femoral nerve.',
+        clinicalRelevance:
+          'The knee-jerk reflex tests mainly L3–L4.',
+      },
+      {
+        id: 'lower-limb-4',
+        title: 'Hamstrings',
+        targetQueries: ['long head of biceps femoris', 'short head of biceps femoris', 'semitendinosus', 'semimembranosus'],
+        combine: true,
+        systems: ['muscular', 'skeletal'],
+        view: 'back',
+        isolate: true,
+        summary:
+          'The hamstrings flex the knee, and all except the short head of biceps femoris also extend the hip. The sciatic nerve divisions supply them.',
+        clinicalRelevance:
+          'Strains are common in sprinting, when the muscles are loaded while lengthening.',
+      },
+      {
+        id: 'lower-limb-5',
+        title: 'Calf & Achilles Tendon',
+        targetQueries: ['head of gastrocnemius', 'soleus', 'calcaneal tendon', 'calcaneus'],
+        combine: true,
+        systems: ['muscular', 'connective', 'skeletal'],
+        view: 'back',
+        isolate: true,
+        summary:
+          'Gastrocnemius and soleus join the calcaneal tendon to plantarflex the ankle through the tibial nerve.',
+        clinicalRelevance:
+          'A complete Achilles rupture gives a positive Thompson test. The ankle reflex tests mainly S1.',
+      },
+    ],
+  },
+  {
+    id: 'thorax-airway',
+    title: 'Airway, Lungs & Coronary Supply',
+    category: 'Thorax',
+    durationMin: 8,
+    description:
+      'Trace air from the larynx to the lungs, then the vessels that supply the heart.',
+    steps: [
+      {
+        id: 'thorax-airway-1',
+        title: 'Laryngeal Cartilages & Trachea',
+        targetQueries: ['laryngeal cartilage', 'trachea'],
+        combine: true,
+        systems: ['skeletal', 'respiratory'],
+        view: 'front',
+        isolate: true,
+        summary:
+          'The thyroid and cricoid cartilages protect the airway above the trachea. The cricoid is the only complete ring.',
+        clinicalRelevance:
+          'Emergency cricothyrotomy enters through the median cricothyroid ligament.',
+      },
+      {
+        id: 'thorax-airway-2',
+        title: 'Lungs',
+        targetQueries: ['left lung', 'right lung'],
+        combine: true,
+        systems: ['respiratory'],
+        view: 'front',
+        isolate: true,
+        summary:
+          'The right lung has three lobes and the left has two. Gas exchange happens in the alveoli.',
+        clinicalRelevance:
+          'Aspirated objects in adults more often enter the right main bronchus because it is wider and more vertical.',
+      },
+      {
+        id: 'thorax-airway-3',
+        title: 'Rib Cage',
+        targetQueries: ['rib cage'],
+        combine: true,
+        systems: ['skeletal'],
+        view: 'front',
+        isolate: true,
+        summary:
+          'The ribs, costal cartilages, and sternum protect the chest and expand it during breathing.',
+        clinicalRelevance:
+          'Several adjacent ribs each broken in two or more places can cause a flail chest with paradoxical movement.',
+      },
+      {
+        id: 'thorax-airway-4',
+        title: 'Coronary Arteries',
+        targetQueries: ['left coronary artery', 'right coronary artery'],
+        combine: true,
+        systems: ['arterial', 'cardiac'],
+        view: 'front',
+        isolate: true,
+        summary:
+          'The left coronary artery supplies most of the left ventricle. The right usually supplies the right ventricle and, in most people, the inferior wall.',
+        clinicalRelevance:
+          'Occlusion of the anterior interventricular (LAD) branch causes anterior infarction.',
+      },
+    ],
+  },
+  {
+    id: 'gi-tract',
+    title: 'Digestive Tract from Mouth to Rectum',
+    category: 'Abdomen',
+    durationMin: 8,
+    description:
+      'Follow food through the gut and connect each segment to its job.',
+    steps: [
+      {
+        id: 'gi-tract-1',
+        title: 'Esophagus & Stomach',
+        targetQueries: ['esophagus', 'stomach'],
+        combine: true,
+        systems: ['digestive'],
+        view: 'front',
+        isolate: true,
+        summary:
+          'The esophagus passes through the diaphragm at about T10. The stomach stores, mixes, and acidifies food.',
+        clinicalRelevance:
+          'Reflux can cause Barrett metaplasia of the distal esophagus.',
+      },
+      {
+        id: 'gi-tract-2',
+        title: 'Duodenum',
+        targetQueries: ['duodenum'],
+        combine: true,
+        systems: ['digestive'],
+        view: 'front',
+        isolate: true,
+        summary:
+          'Bile and pancreatic enzymes enter the second part of the duodenum. Most of it is retroperitoneal.',
+        clinicalRelevance:
+          'A posterior duodenal ulcer can erode the gastroduodenal artery.',
+      },
+      {
+        id: 'gi-tract-3',
+        title: 'Jejunum & Ileum',
+        targetQueries: ['jejunum', 'ileum'],
+        combine: true,
+        systems: ['digestive'],
+        view: 'front',
+        isolate: true,
+        summary:
+          'The jejunum absorbs most nutrients. The terminal ileum absorbs vitamin B12 and bile salts.',
+        clinicalRelevance:
+          'Crohn disease often involves the terminal ileum and can lead to B12 deficiency.',
+      },
+      {
+        id: 'gi-tract-4',
+        title: 'Colon, Appendix & Rectum',
+        targetQueries: ['ascending colon', 'transverse colon', 'descending colon', 'appendix', 'rectum'],
+        combine: true,
+        systems: ['digestive'],
+        view: 'front',
+        isolate: true,
+        summary:
+          'The colon absorbs water and electrolytes. The midgut blood supply changes to hindgut near the splenic flexure.',
+        clinicalRelevance:
+          'The splenic flexure is a watershed area at risk of ischemia during low blood flow.',
+      },
+    ],
+  },
+  {
+    id: 'pelvis-endocrine',
+    title: 'Urinary Tract, Male Pelvis & Glands',
+    category: 'Pelvis & Endocrine',
+    durationMin: 8,
+    description:
+      'Cover the ureters, bladder, male reproductive organs, and glands modeled in this atlas.',
+    steps: [
+      {
+        id: 'pelvis-endocrine-1',
+        title: 'Ureters & Bladder',
+        targetQueries: ['ureter', 'urinary bladder'],
+        combine: true,
+        systems: ['urinary'],
+        view: 'front',
+        isolate: true,
+        summary:
+          'The ureters move urine by peristalsis and enter the bladder at an angle, which limits backflow.',
+        clinicalRelevance:
+          'Stones often lodge at the ureteropelvic junction, the pelvic brim, or the bladder wall.',
+      },
+      {
+        id: 'pelvis-endocrine-2',
+        title: 'Prostate & Testes',
+        targetQueries: ['prostate', 'testis'],
+        combine: true,
+        systems: ['reproductive', 'urinary'],
+        view: 'front',
+        isolate: true,
+        summary:
+          'The prostate surrounds the first part of the urethra. The testes make sperm and testosterone.',
+        clinicalRelevance:
+          'Benign enlargement narrows the urethra, while most cancers begin in the peripheral zone.',
+      },
+      {
+        id: 'pelvis-endocrine-3',
+        title: 'Adrenal Glands',
+        targetQueries: ['adrenal gland', 'kidney'],
+        combine: true,
+        systems: ['endocrine', 'urinary'],
+        view: 'back',
+        isolate: true,
+        summary:
+          'The adrenal cortex makes cortisol, aldosterone, and androgens. The medulla releases catecholamines.',
+        clinicalRelevance:
+          'A pheochromocytoma can cause episodes of headache, sweating, and fast heartbeat with high blood pressure.',
+      },
+      {
+        id: 'pelvis-endocrine-4',
+        title: 'Thymus & Spleen',
+        targetQueries: ['thymus', 'spleen'],
+        combine: true,
+        systems: ['lymphatic', 'endocrine'],
+        view: 'front',
+        isolate: true,
+        summary:
+          'T cells mature in the thymus, which shrinks after puberty. The spleen filters blood and responds to blood-borne microbes.',
+        clinicalRelevance:
+          'People without a spleen face higher risk from encapsulated bacteria and need vaccination.',
+      },
+    ],
+  },
 ];
 
 export function resolveLessonStep(
   atlas: Atlas,
   step: LessonStep
 ): {concept: Concept | null; elementIds: string[]} {
-  for (const q of step.targetQueries) {
-    const exact = atlas.concepts.find(c => c.name.toLowerCase() === q);
-    if (exact && exact.elements.length > 0) {
-      return {concept: exact, elementIds: exact.elements};
-    }
+  const matches = step.targetQueries
+    .map(q => atlas.concepts.find(c => c.name.toLowerCase() === q && c.elements.length > 0))
+    .filter((c): c is Concept => c !== undefined);
+  if (step.combine) {
+    return {concept: matches[0] ?? null, elementIds: [...new Set(matches.flatMap(c => c.elements))]};
   }
+  if (matches[0]) return {concept: matches[0], elementIds: matches[0].elements};
   for (const q of step.targetQueries) {
     const partial = atlas.concepts.find(
       c => c.name.toLowerCase().includes(q) && c.elements.length > 0
@@ -270,13 +597,6 @@ export function resolveLessonStep(
     if (partial) {
       return {concept: partial, elementIds: partial.elements};
     }
-  }
-  const fallbackPart = atlas.parts.find(p => step.systems.includes(p.system));
-  if (fallbackPart) {
-    return {
-      concept: {id: fallbackPart.conceptId, name: fallbackPart.name, elements: [fallbackPart.id]},
-      elementIds: [fallbackPart.id],
-    };
   }
   return {concept: null, elementIds: []};
 }

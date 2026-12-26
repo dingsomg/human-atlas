@@ -6,7 +6,7 @@ import {mergeGeometries} from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import {createExplosionLayout} from './explosion-layout';
 import {decodeModelResponse} from './model-download';
 import {PointerTap} from './pointer-tap';
-import {SYSTEMS,type Atlas,type SceneState} from './anatomy';
+import {SYSTEMS,type AnchorPoint,type Atlas,type PathwayRoute,type SceneState} from './anatomy';
 
 interface Props {atlas:Atlas;state:SceneState;onSelect:(id:string)=>void;onProgress:(n:number)=>void;onError:(s:string)=>void}
 
@@ -94,22 +94,19 @@ export default function AnatomyScene({atlas,state,onSelect,onProgress,onError}:P
   const width=T.MathUtils.ceilPowerOfTwo(atlas.parts.length),data=new Float32Array(width*4),partTexture=new T.DataTexture(data,width,1,T.RGBAFormat,T.FloatType);partTexture.needsUpdate=true;
   const selectedData=new Uint8Array(width*4),selectionTexture=new T.DataTexture(selectedData,width,1);selectionTexture.needsUpdate=true;
   const materials:T.MeshPhysicalMaterial[]=[],materialSystems:string[]=[],ghostUniforms:{value:number}[]=[],geometries:T.BufferGeometry[]=[],pickers:(T.Mesh|undefined)[]=[],centers=atlas.parts.map(p=>new T.Vector3().fromArray(p.bounds[0]).add(new T.Vector3().fromArray(p.bounds[1])).multiplyScalar(.5));
-  const partIndexById=new Map<string,number>(atlas.parts.map((p,i)=>[p.id,i]));
   const offsets:T.Vector3[]=[],bounds=atlas.parts.map(p=>new T.Box3(new T.Vector3().fromArray(p.bounds[0]),new T.Vector3().fromArray(p.bounds[1])));
   let packingWidth=1,packingHeight=1;
 
   // Animated 3D Pathway Flow Tubes & Traveling Beads
   const pathwayGroup=new T.Group();pathwayGroup.renderOrder=15;scene.add(pathwayGroup);
-  const pathwayTubeMat=new T.MeshPhysicalMaterial({color:0x38bdf8,emissive:0x0284c7,emissiveIntensity:.75,roughness:.25,metalness:.1,transparent:true,opacity:.58,depthWrite:false});
-  const pathwayBeadGeo=new T.SphereGeometry(.011,14,14);
-  const pathwayBeadMat=new T.MeshBasicMaterial({color:0xe0f2fe,depthTest:false});
-  const pathwayStationGeo=new T.SphereGeometry(.014,16,16);
-  const pathwayStationMat=new T.MeshBasicMaterial({color:0x38bdf8,transparent:true,opacity:.9,depthTest:false});
-  let lastPathwayKey='';
-  let pathwayCurve:T.CatmullRomCurve3|null=null;
-  let pathwayTubeMesh:T.Mesh|null=null;
-  let pathwayBeads:{mesh:T.Mesh;offset:number}[]=[];
-  let pathwayClock=0;
+  const pathwayBeadGeo=new T.SphereGeometry(.0042,14,14);
+  const pathwayBeadMat=new T.MeshBasicMaterial({color:0xffffff,depthTest:false});
+  const pathwayStationGeo=new T.SphereGeometry(.007,16,16);
+  const pathwayMats:T.Material[]=[],pathwayTubes:T.BufferGeometry[]=[];
+  const reducedMotion=matchMedia('(prefers-reduced-motion: reduce)').matches;
+  let lastPathwayKey='',lastRoutes:PathwayRoute[]|undefined;
+  let pathwayBeads:{mesh:T.Mesh;offset:number;curve:T.CatmullRomCurve3;length:number}[]=[];
+  let pathwayTravel=0;
 
   // Pulsing 3D Clinical Lesion Beacon
   const lesionGroup=new T.Group();lesionGroup.visible=false;scene.add(lesionGroup);
@@ -124,53 +121,36 @@ export default function AnatomyScene({atlas,state,onSelect,onProgress,onError}:P
   let lastLesionKey='';
   let lesionPulse=0;
 
-  const centroidForIds=(ids:string[]):T.Vector3|null=>{
-   const sum=new T.Vector3();let count=0;
-   for(const id of ids){
-    const i=partIndexById.get(id);
-    if(i===undefined)continue;
-    sum.x+=centers[i].x+data[i*4];
-    sum.y+=centers[i].y+data[i*4+1];
-    sum.z+=centers[i].z+data[i*4+2];
-    count++;
-   }
-   return count>0?sum.multiplyScalar(1/count):null;
+  const partIndexByName=new Map<string,number>(atlas.parts.map((p,i)=>[p.name,i]));
+  const anchorPosition=(anchor:AnchorPoint)=>{
+   const point=new T.Vector3().fromArray(anchor.at),i=partIndexByName.get(anchor.part);
+   if(i!==undefined)point.add(new T.Vector3(data[i*4],data[i*4+1],data[i*4+2]));
+   return point;
   };
 
   const clearPathway=()=>{
-   if(pathwayTubeMesh){pathwayTubeMesh.geometry.dispose();pathwayTubeMesh=null;}
-   pathwayGroup.clear();
-   pathwayBeads=[];
-   pathwayCurve=null;
+   pathwayGroup.clear();pathwayBeads=[];
+   pathwayTubes.splice(0).forEach(g=>g.dispose());
+   pathwayMats.splice(0).forEach(m=>m.dispose());
   };
 
-  const rebuildPathway=(stationGroups?:string[][])=>{
+  const rebuildPathway=(routes:PathwayRoute[]=[])=>{
    clearPathway();
-   if(!stationGroups||stationGroups.length<2)return;
-   const pts:T.Vector3[]=[];
-   for(const grp of stationGroups){
-    const c=centroidForIds(grp);
-    if(!c)continue;
-    if(pts.length===0||pts[pts.length-1].distanceToSquared(c)>1e-6)pts.push(c);
-   }
-   if(pts.length<2)return;
-   pathwayCurve=new T.CatmullRomCurve3(pts,false,'catmullrom',.45);
-   const tubeGeo=new T.TubeGeometry(pathwayCurve,Math.max(48,pts.length*24),.0055,10,false);
-   pathwayTubeMesh=new T.Mesh(tubeGeo,pathwayTubeMat);
-   pathwayTubeMesh.renderOrder=15;
-   pathwayGroup.add(pathwayTubeMesh);
-   for(const pt of pts){
-    const node=new T.Mesh(pathwayStationGeo,pathwayStationMat);
-    node.position.copy(pt);
-    node.renderOrder=16;
-    pathwayGroup.add(node);
-   }
-   const beadCount=8;
-   for(let i=0;i<beadCount;i++){
-    const bead=new T.Mesh(pathwayBeadGeo,pathwayBeadMat);
-    bead.renderOrder=17;
-    pathwayGroup.add(bead);
-    pathwayBeads.push({mesh:bead,offset:i/beadCount});
+   for(const route of routes){
+    const curve=new T.CatmullRomCurve3(route.points.map(anchorPosition),false,'centripetal'),length=curve.getLength();
+    const tubeMat=new T.MeshBasicMaterial({color:route.color,transparent:true,opacity:.6,depthTest:false,depthWrite:false});
+    const stationMat=new T.MeshBasicMaterial({color:route.color,depthTest:false});
+    const tubeGeo=new T.TubeGeometry(curve,route.points.length*16,.0026,10,false);
+    pathwayMats.push(tubeMat,stationMat);pathwayTubes.push(tubeGeo);
+    const tube=new T.Mesh(tubeGeo,tubeMat);tube.renderOrder=15;pathwayGroup.add(tube);
+    for(const station of route.stations){
+     const node=new T.Mesh(pathwayStationGeo,stationMat);node.position.copy(anchorPosition(station));node.renderOrder=16;pathwayGroup.add(node);
+    }
+    const count=Math.max(2,Math.round(length/.05));
+    for(let i=0;i<count;i++){
+     const mesh=new T.Mesh(pathwayBeadGeo,pathwayBeadMat);mesh.renderOrder=17;pathwayGroup.add(mesh);
+     pathwayBeads.push({mesh,offset:i/count,curve,length});
+    }
    }
   };
 
@@ -244,6 +224,16 @@ export default function AnatomyScene({atlas,state,onSelect,onProgress,onError}:P
   };
   (async()=>{try{let cursor=0;await Promise.all(Array.from({length:3},async()=>{while(cursor<atlas.chunks.length){const i=cursor++;await loadChunk(i);}}));if(!disposed){ready=true;dirty=true;}}catch(e){if(!disposed)onError(e instanceof Error?e.message:'Could not load the anatomy.');}})();
 
+  // Re-aims the angle chosen by fit() at one point, centred between the systems and study panels.
+  const focusOn=(focus:NonNullable<SceneState['focusPoint']>)=>{
+   const direction=camGoalPos.clone().sub(camGoalTarget).normalize();
+   const right=new T.Vector3(0,1,0).cross(direction).normalize();
+   const panel=el.clientWidth>=900?(434-284)/el.clientWidth:0;
+   const width=2*focus.distance*Math.tan(T.MathUtils.degToRad(camera.fov/2))*camera.aspect;
+   camGoalTarget.copy(anchorPosition(focus.anchor)).addScaledVector(right,width*panel/2);
+   camGoalPos.copy(camGoalTarget).addScaledVector(direction,focus.distance);
+   flyActive=true;dirty=true;
+  };
   const fit=(view:string,extent=0,instant=false)=>{
    const mobile=el.clientWidth<768,normalDistance=mobile?Math.max(4.5,1.8*el.clientHeight/Math.max(160,el.clientHeight-350)/(2*Math.tan(T.MathUtils.degToRad(camera.fov/2)))):4;
    const reservedHeight=mobile?350:270;const availableAspect=Math.max(.35,(el.clientWidth-(mobile?40:340))/Math.max(160,el.clientHeight-reservedHeight));const atlasDistance=Math.max(packingHeight,packingWidth/availableAspect)/(2*Math.tan(T.MathUtils.degToRad(camera.fov/2)))*(el.clientHeight/Math.max(160,el.clientHeight-reservedHeight))*1.08;
@@ -465,48 +455,33 @@ export default function AnatomyScene({atlas,state,onSelect,onProgress,onError}:P
      markerPositions.set(isShown?[c.x+dx,c.y+dy,c.z+dz]:[10000,10000,10000],i*3);const mesh=pickers[i];if(mesh){mesh.position.set(dx,dy,dz);mesh.updateMatrix();mesh.updateMatrixWorld(true);}
     });partTexture.needsUpdate=true;selectionTexture.needsUpdate=true;markerGeometry.attributes.position.needsUpdate=true;lastState=s;lastExtent=amount;dirty=true;
    }
-   const pathwayKey=`${(s.pathwayIds??[]).map(g=>g.join(',')).join('|')}@${amount.toFixed(3)}`;
-   if(pathwayKey!==lastPathwayKey){
-    rebuildPathway(s.pathwayIds);
-    lastPathwayKey=pathwayKey;
+   const pathwayKey=amount.toFixed(3);
+   if(s.pathwayRoutes!==lastRoutes||pathwayKey!==lastPathwayKey){
+    rebuildPathway(s.pathwayRoutes);lastRoutes=s.pathwayRoutes;lastPathwayKey=pathwayKey;dirty=true;
+   }
+   if(pathwayBeads.length>0&&(dirty||!reducedMotion)){
+    if(!reducedMotion)pathwayTravel+=dt*.09;
+    for(const b of pathwayBeads)b.curve.getPointAt((pathwayTravel/b.length+b.offset)%1,b.mesh.position);
     dirty=true;
    }
-   if(pathwayCurve&&pathwayBeads.length>0){
-    pathwayClock=(pathwayClock+dt*.24)%1;
-    for(const b of pathwayBeads){
-     const t=(pathwayClock+b.offset)%1;
-     pathwayCurve.getPointAt(t,b.mesh.position);
-     const sc=.85+Math.sin(t*Math.PI)*.45;
-     b.mesh.scale.setScalar(sc);
-    }
-    dirty=true;
-   }
-   const lesionKey=`${(s.lesionBeaconIds??[]).join(',')}@${amount.toFixed(3)}`;
+   const lesionKey=s.lesionPoint?`${s.lesionPoint.at.join(',')}@${amount.toFixed(3)}`:'';
    if(lesionKey!==lastLesionKey){
-    if(s.lesionBeaconIds&&s.lesionBeaconIds.length>0){
-     const c=centroidForIds(s.lesionBeaconIds);
-     if(c){lesionGroup.position.copy(c);lesionGroup.visible=true;}
-     else{lesionGroup.visible=false;}
-    }else{
-     lesionGroup.visible=false;
-    }
-    lastLesionKey=lesionKey;
-    dirty=true;
+    lesionGroup.visible=Boolean(s.lesionPoint);
+    if(s.lesionPoint)lesionGroup.position.copy(anchorPosition(s.lesionPoint));
+    lastLesionKey=lesionKey;dirty=true;
    }
    if(lesionGroup.visible){
-    lesionPulse=(lesionPulse+dt*1.15)%1;
+    if(!reducedMotion){lesionPulse=(lesionPulse+dt*.7)%1;dirty=true;}
     lesionHalo1.quaternion.copy(camera.quaternion);
     lesionHalo2.quaternion.copy(camera.quaternion);
+    // Keep the beacon a readable, constant size on screen at any zoom.
+    lesionGroup.scale.setScalar(camera.position.distanceTo(lesionGroup.position)*.55);
     lesionCore.scale.setScalar(.92+Math.sin(lesionPulse*Math.PI*2)*.18);
-    const p1=lesionPulse;
-    lesionHalo1.scale.setScalar(1+p1*2.6);
-    lesionHaloMat1.opacity=(1-p1)*.78;
     const p2=(lesionPulse+.5)%1;
-    lesionHalo2.scale.setScalar(1+p2*2.6);
-    lesionHaloMat2.opacity=(1-p2)*.78;
-    dirty=true;
+    lesionHalo1.scale.setScalar(1+lesionPulse*2.6);lesionHaloMat1.opacity=(1-lesionPulse)*.78;
+    lesionHalo2.scale.setScalar(1+p2*2.6);lesionHaloMat2.opacity=(1-p2)*.78;
    }
-   if(s.view!==lastView||s.reset!==lastReset){fit(s.view,amount,lastReset<0);lastView=s.view;lastReset=s.reset;}
+   if(s.view!==lastView||s.reset!==lastReset){fit(s.view,amount,lastReset<0);if(s.focusPoint&&s.explode<.05)focusOn(s.focusPoint);lastView=s.view;lastReset=s.reset;}
    if(moving&&!s.isolate)fit(amount>.5?'front':s.view,Math.max(0,(amount-.3)/.7),true);
    const isolateKey=s.isolate?s.selected.join(',')+':'+s.reset+':'+s.inspectorOpen+':'+camera.aspect:'';
    if(isolateKey!==lastIsolate||(s.isolate&&moving)){
@@ -543,7 +518,7 @@ export default function AnatomyScene({atlas,state,onSelect,onProgress,onError}:P
    if(dirty){renderer.render(scene,camera);renderCallouts(s);renderCaliperBadge(s);targets=[];if(amount>.45){const hasSolid=atlas.parts.some((p,i)=>p.system!=='integumentary'&&data[i*4+3]>.5);atlas.parts.forEach((p,i)=>{if(data[i*4+3]<.5||(hasSolid&&p.system==='integumentary'))return;let left=Infinity,right=-Infinity,top=Infinity,bottom=-Infinity;for(let corner=0;corner<8;corner++){projected.set(p.bounds[(corner&1)?1:0][0]+data[i*4],p.bounds[(corner&2)?1:0][1]+data[i*4+1],p.bounds[(corner&4)?1:0][2]+data[i*4+2]).project(camera);const x=(projected.x+1)*el.clientWidth/2,y=(1-projected.y)*el.clientHeight/2;left=Math.min(left,x);right=Math.max(right,x);top=Math.min(top,y);bottom=Math.max(bottom,y);}projected.copy(centers[i]).add(new T.Vector3(data[i*4],data[i*4+1],data[i*4+2])).project(camera);if(projected.z<-1||projected.z>1)return;targets.push({index:i,x:(projected.x+1)*el.clientWidth/2,y:(1-projected.y)*el.clientHeight/2,left,right,top,bottom});});}dirty=false;}
   };animate();
   const contextLost=(e:Event)=>{e.preventDefault();onError('The 3D session was paused by your device. Reload to continue.');};renderer.domElement.addEventListener('webglcontextlost',contextLost);
-  return()=>{disposed=true;abort.abort();cancelAnimationFrame(frame);observer.disconnect();controls.dispose();clearPathway();pathwayTubeMat.dispose();pathwayBeadGeo.dispose();pathwayBeadMat.dispose();pathwayStationGeo.dispose();pathwayStationMat.dispose();lesionCoreGeo.dispose();lesionCoreMat.dispose();lesionHaloGeo.dispose();lesionHaloMat1.dispose();lesionHaloMat2.dispose();geometries.forEach(g=>g.dispose());materials.forEach(m=>m.dispose());scene.traverse(o=>{if(o instanceof T.Mesh&&!geometries.includes(o.geometry)){o.geometry.dispose();const ms=Array.isArray(o.material)?o.material:[o.material];ms.forEach(m=>m.dispose());}});pinGeo.dispose();pinMat.dispose();caliperLineGeo.dispose();caliperLineMat.dispose();env.dispose();partTexture.dispose();selectionTexture.dispose();markerGeometry.dispose();markerMaterial.dispose();hover.remove();caliperBadge.remove();calloutOverlay.remove();renderer.dispose();renderer.domElement.remove();};
+  return()=>{disposed=true;abort.abort();cancelAnimationFrame(frame);observer.disconnect();controls.dispose();clearPathway();pathwayBeadGeo.dispose();pathwayBeadMat.dispose();pathwayStationGeo.dispose();lesionCoreGeo.dispose();lesionCoreMat.dispose();lesionHaloGeo.dispose();lesionHaloMat1.dispose();lesionHaloMat2.dispose();geometries.forEach(g=>g.dispose());materials.forEach(m=>m.dispose());scene.traverse(o=>{if(o instanceof T.Mesh&&!geometries.includes(o.geometry)){o.geometry.dispose();const ms=Array.isArray(o.material)?o.material:[o.material];ms.forEach(m=>m.dispose());}});pinGeo.dispose();pinMat.dispose();caliperLineGeo.dispose();caliperLineMat.dispose();env.dispose();partTexture.dispose();selectionTexture.dispose();markerGeometry.dispose();markerMaterial.dispose();hover.remove();caliperBadge.remove();calloutOverlay.remove();renderer.dispose();renderer.domElement.remove();};
  },[atlas]);
  return <div className="scene" ref={host}/>;
 }
