@@ -19,7 +19,7 @@ export const SYSTEMS: {id:SystemId;name:string;color:string;description:string}[
 export interface Part {id:string;name:string;conceptId:string;system:SystemId;chunk:number;positions:number;normals:number;indices:number;vertexCount:number;indexCount:number;bounds:[number[],number[]]}
 export interface Concept {id:string;name:string;elements:string[]}
 export interface Atlas {version:string;sex?:'male';source?:string;scope?:string;parts:Part[];concepts:Concept[];chunks:{url:string;bytes:number;gzip?:string;gzipBytes?:number}[];triangles:number}
-export type View = 'three-quarter'|'front'|'back'|'side'|'top'|'bottom';
+export type View = 'three-quarter'|'front'|'back'|'side'|'right'|'top'|'bottom';
 export type StudioTheme = 'dark'|'light';
 export interface ClippingState {sagittal:number|null;coronal:number|null;transverse:number|null}
 /** A point in atlas space, tied to a named part so it follows that part when the body is exploded. */
@@ -27,7 +27,11 @@ export interface AnchorPoint {part:string;at:[number,number,number]}
 export interface FocusPoint {anchor:AnchorPoint;distance:number}
 /** One continuous direction of flow. Branching pathways use several routes. */
 export interface PathwayRoute {color:string;points:AnchorPoint[];stations:AnchorPoint[]}
-export interface SceneState {inspectorOpen?:boolean;studyOpen?:boolean;/** Hides hover names and labels while the learner is being tested. */concealNames?:boolean;explode:number;visible:SystemId[];selected:string[];hiddenIds?:string[];isolate:boolean;ghost?:boolean;showLabels?:boolean;measureMode?:boolean;snapshotSeq?:number;theme?:StudioTheme;clipping?:ClippingState;pathwayRoutes?:PathwayRoute[];lesionPoint?:AnchorPoint|null;focusPoint?:FocusPoint|null;view:View;rotate:boolean;reset:number}
+/** The exam question on screen. A new key makes the scene look for a good side to show it from. */
+export interface QuizFocus {key:string;/** True when the learner has to click the structure, false when it is highlighted for naming. */find:boolean;elements:string[];/** Faint bones for orientation, which cannot be clicked. */backdrop:string[];/** How far from the structure a click may land, in pixels. */slack:number;/** Turns the body to a side where the structure can be seen. */aim:boolean}
+/** Colours pieces red or green after an answer. `reveal` fades everything else. */
+export interface QuizMarks {right:string[];wrong:string[];reveal:boolean}
+export interface SceneState {quiz?:QuizFocus|null;marks?:QuizMarks|null;inspectorOpen?:boolean;studyOpen?:boolean;/** Hides hover names and labels while the learner is being tested. */concealNames?:boolean;explode:number;visible:SystemId[];selected:string[];hiddenIds?:string[];isolate:boolean;ghost?:boolean;showLabels?:boolean;measureMode?:boolean;snapshotSeq?:number;theme?:StudioTheme;clipping?:ClippingState;pathwayRoutes?:PathwayRoute[];lesionPoint?:AnchorPoint|null;focusPoint?:FocusPoint|null;view:View;rotate:boolean;reset:number}
 export const DEFAULT_VISIBLE:SystemId[] = ['cardiac','sensory','skeletal','muscular','arterial','venous','nervous','respiratory','digestive','urinary','lymphatic','endocrine','reproductive','connective'];
 export const DEFAULT_CLIPPING:ClippingState = {sagittal:null,coronal:null,transverse:null};
 export const EXPLANATIONS:Record<string,string> = {
